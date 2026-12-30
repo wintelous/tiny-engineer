@@ -109,6 +109,12 @@ Interactive `setup` (no `--yes`) asks which IDE, then hook scope: `global` or `p
 
 This firmware repo already ships configs pointing at the **local** CLI bin for developing the package.
 
+### Codex approval alerts
+
+The asynchronous `PermissionRequest` hook waits 10 seconds before asking the robot to play `attention`. It checks the requesting session's `waitingOnApproval` flag through the [Codex App Server](https://developers.openai.com/codex/app-server/) using a metadata-only `thread/read`. The hook never answers a prompt. An approval or denial during the delay cancels the alert, even when the approved command continues running.
+
+The hook uses the existing local socket at `$CODEX_HOME/app-server-control/app-server-control.sock` (by default under `~/.codex`). If the socket is unavailable or the client runs its own private server, the hook stays silent. This can include desktop sessions that the shared server reports as `notLoaded`. To start a terminal session on a running shared server, use `codex --remote unix://`. The approval flag is per thread, so simultaneous requests on one thread share that signal. Other poses and the robot's independent `continuous_timeout` still work. Keep `async: true` and the default 30-second hook timeout.
+
 ### Claude Code plugin (all projects)
 
 Instead of `setup` per project, Claude Code can install the hooks once for every project as a plugin. This repo is a Claude Code plugin marketplace ([`.claude-plugin/marketplace.json`](../.claude-plugin/marketplace.json)). The `tiny-engineer` plugin brings the same 13 hook events as `setup claude-code` plus the [`tiny-engineer-play`](#speaking-through-the-robot-skill) skill. Run in a terminal:

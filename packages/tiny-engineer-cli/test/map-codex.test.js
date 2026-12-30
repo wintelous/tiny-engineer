@@ -17,10 +17,17 @@ test("lifecycle events map to their poses", () => {
   assert.equal(animationForEvent({ hook_event_name: "UserPromptSubmit" }), "reading");
   assert.equal(animationForEvent({ hook_event_name: "SubagentStart" }), "thinking");
   assert.equal(animationForEvent({ hook_event_name: "PreCompact" }), "thinking");
-  assert.equal(animationForEvent({ hook_event_name: "PermissionRequest" }), "attention");
   assert.equal(animationForEvent({ hook_event_name: "Stop" }), "ring");
   assert.equal(animationForEvent({ hook_event_name: "Interrupt" }), "abort");
   assert.equal(animationForEvent({ hook_event_name: "SessionEnd" }), "sleep");
+});
+
+test("PermissionRequest has no immediate pose and requires a session id", async () => {
+  const event = { hook_event_name: "PermissionRequest" };
+  assert.equal(animationForEvent(event), null);
+  const input = codex.parseHook([], JSON.stringify(event));
+  assert.ok(input);
+  assert.equal(await codex.mapToAnim(input), null);
 });
 
 test("PreToolUse maps typing tools to typing", () => {

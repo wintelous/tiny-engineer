@@ -7,6 +7,7 @@ import {
   planUninstall,
 } from "./install.js";
 import { animationForEvent } from "./map.js";
+import { permissionAnimation } from "./approval.js";
 
 /**
  * @param {string} stdinText
@@ -44,6 +45,7 @@ export const codex = {
       meta: {
         source: event.source,
         reason: event.reason,
+        sessionId: event.session_id,
         raw: event,
       },
     };
@@ -53,6 +55,9 @@ export const codex = {
    * @param {import("../types.js").HookInput} input
    */
   mapToAnim(input) {
+    if (input.event === "PermissionRequest") {
+      return permissionAnimation(input.meta?.sessionId);
+    }
     const raw = input.meta?.raw;
     if (raw && typeof raw === "object") {
       return animationForEvent(

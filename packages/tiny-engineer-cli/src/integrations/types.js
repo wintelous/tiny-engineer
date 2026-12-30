@@ -58,7 +58,7 @@
  * @property {string} name Human label, e.g. "Cursor"
  * @property {boolean} [hardExitAfterPost]
  * @property {(argv: string[], stdinText: string) => HookInput | null} parseHook
- * @property {(input: HookInput) => string | null} mapToAnim
+ * @property {(input: HookInput) => string | null | Promise<string | null>} mapToAnim
  * @property {(input: HookInput, style: import("../util/style.js").Style) => string[]} [describeFiles]
  * @property {(ctx: AfterAnimContext) => void | Promise<void>} [afterAnim]
  * @property {(ctx: HookRespondContext) => void} [respond]

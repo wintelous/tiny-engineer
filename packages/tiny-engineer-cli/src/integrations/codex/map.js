@@ -4,7 +4,6 @@ const EVENT_ANIM = new Map([
   ["UserPromptSubmit", "reading"],
   ["SubagentStart", "thinking"],
   ["PreCompact", "thinking"],
-  ["PermissionRequest", "attention"],
   ["Stop", "ring"],
   ["Interrupt", "abort"],
   ["SessionEnd", "sleep"],
@@ -12,6 +11,7 @@ const EVENT_ANIM = new Map([
 
 /**
  * Map a Codex hook payload to an animation name, or null to skip.
+ * PermissionRequest is handled separately after a live approval check.
  * SessionStart always wakes up; Codex never posts welcome.
  * @param {{ hook_event_name?: string, tool_name?: string }} event
  * @returns {string | null}

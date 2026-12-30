@@ -18,6 +18,8 @@ npx -y tiny-engineer rules list
 
 Supported IDEs: **Claude Code**, **Cursor**, **Codex**, **Antigravity**.
 
+Codex approval alerts wait 10 seconds and require a pending approval on the shared local Codex App Server. Private desktop sessions that the server cannot see stay silent for this event.
+
 Cold `npx` can be slow: `setup` writes hook **`timeout` ≥ 30**. Prefer registry `npx -y tiny-engineer` over `npx github:…` (SSH often fails in IDE hooks). Codex setup pins the Node binary that ran setup, because the Codex desktop `PATH` often omits `node`.
 
 ## Commands (summary)
