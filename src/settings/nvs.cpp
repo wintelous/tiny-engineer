@@ -10,6 +10,7 @@ namespace {
 
 // Stored as min,max pairs, one per servo.
 constexpr size_t kServoRangesLen = SETTINGS_SERVO_COUNT * 2;
+constexpr size_t kFacePoseLen = SETTINGS_FACE_POSE_COUNT * sizeof(float);
 
 template <size_t N>
 void loadText(char (&dest)[N], const char* key, bool (*valid)(const char*)) {
@@ -71,11 +72,47 @@ void SettingsValues::load() {
     }
   }
 
+  if (g_settingsPrefs.isKey(kKeyMic)) {
+    mic = g_settingsPrefs.getBool(kKeyMic, mic);
+  }
+
+  if (g_settingsPrefs.isKey(kKeyMicDataPin)) {
+    const uint32_t storedPin = g_settingsPrefs.getUInt(kKeyMicDataPin, micDataPin);
+    if (storedPin <= UINT8_MAX && settingsValidateMicPin(static_cast<uint8_t>(storedPin))) {
+      micDataPin = static_cast<uint8_t>(storedPin);
+    }
+  }
+
+  if (g_settingsPrefs.isKey(kKeyMicPttPin)) {
+    const uint32_t storedPin = g_settingsPrefs.getUInt(kKeyMicPttPin, micPttPin);
+    if (storedPin <= UINT8_MAX && settingsValidateMicPin(static_cast<uint8_t>(storedPin))) {
+      micPttPin = static_cast<uint8_t>(storedPin);
+    }
+  }
+
+  settingsRepairMicPins(micDataPin, micPttPin);
+
   loadText(pushButtonSoundDown, kKeyBtnSndDn, settingsValidatePushButtonSound);
   loadText(pushButtonSoundUp, kKeyBtnSndUp, settingsValidatePushButtonSound);
   loadText(pushButtonSoundClick, kKeyBtnSndClk, settingsValidatePushButtonSound);
   loadText(pushButtonSoundDoubleClick, kKeyBtnSndDbl, settingsValidatePushButtonSound);
   loadText(pushButtonSoundLongClick, kKeyBtnSndLng, settingsValidatePushButtonSound);
+
+  if (g_settingsPrefs.isKey(kKeyLcd1602)) {
+    lcd1602 = g_settingsPrefs.getBool(kKeyLcd1602, lcd1602);
+  }
+
+  if (g_settingsPrefs.isKey(kKeyLcd1602Bl)) {
+    lcd1602BacklightSleep = g_settingsPrefs.getBool(kKeyLcd1602Bl, lcd1602BacklightSleep);
+  }
+
+  if (g_settingsPrefs.isKey(kKeyLcd1602Hi)) {
+    lcd1602WelcomeHello = g_settingsPrefs.getBool(kKeyLcd1602Hi, lcd1602WelcomeHello);
+  }
+
+  loadText(lcd1602Boot, kKeyLcd1602Boot, settingsValidateLcd1602Boot);
+  loadText(lcd1602Line1, kKeyLcd1602L1, settingsValidateLcd1602Line);
+  loadText(lcd1602Line2, kKeyLcd1602L2, settingsValidateLcd1602Line);
 
   loadMinutes(continuousTimeoutMin, kKeyContTo, settingsValidateContinuousTimeout);
   loadText(loading, kKeyLoading, settingsValidateLoading);
@@ -114,6 +151,16 @@ void SettingsValues::load() {
       wifiTxPowerQdbm = static_cast<uint8_t>(stored);
     }
   }
+
+  if (g_settingsPrefs.isKey(kKeyFacePose)) {
+    FacePose stored{};
+    stored.set = g_settingsPrefs.getBytes(kKeyFacePose, stored.values, kFacePoseLen) ==
+                 kFacePoseLen;
+
+    if (stored.set && stored.valid()) {
+      facePose = stored;
+    }
+  }
 }
 
 namespace {
@@ -142,25 +189,40 @@ bool writeValues(const SettingsValues& values, const SettingsValues& before, boo
       ok &= g_settingsPrefs.putBool(key, value) == sizeof(uint8_t);
     }
   };
-  auto putText = [&](const char* key, const char* value, const char* old) {
+  auto putText = [&](const char* key, const char* value, const char* old, size_t cap) {
     if (all || strcmp(value, old) != 0) {
-      ok &= g_settingsPrefs.putString(key, value) == strlen(value);
+      // putString("") returns 0 on both success and failure; remove reports clearly.
+      // Missing key loads as the in-memory default (empty for LCD lines / token).
+      if (value[0] == '\0') {
+        ok &= !g_settingsPrefs.isKey(key) || g_settingsPrefs.remove(key);
+      } else {
+        ok &= g_settingsPrefs.putString(key, value) == strnlen(value, cap);
+      }
     }
   };
 
   putUInt(kKeySleep, values.sleepTimeoutMin, before.sleepTimeoutMin);
-  putText(kKeyHost, values.hostname, before.hostname);
+  putText(kKeyHost, values.hostname, before.hostname, sizeof values.hostname);
   putUInt(kKeyVolume, values.volume, before.volume);
   putBool(kKeyWelcome, values.welcome, before.welcome);
   putBool(kKeySerialLog, values.serialLog, before.serialLog);
   putBool(kKeyPushButton, values.pushButton, before.pushButton);
   putUInt(kKeyPushButtonPin, values.pushButtonPin, before.pushButtonPin);
+  putBool(kKeyMic, values.mic, before.mic);
+  putUInt(kKeyMicDataPin, values.micDataPin, before.micDataPin);
+  putUInt(kKeyMicPttPin, values.micPttPin, before.micPttPin);
+  putBool(kKeyLcd1602, values.lcd1602, before.lcd1602);
+  putBool(kKeyLcd1602Bl, values.lcd1602BacklightSleep, before.lcd1602BacklightSleep);
+  putBool(kKeyLcd1602Hi, values.lcd1602WelcomeHello, before.lcd1602WelcomeHello);
+  putText(kKeyLcd1602Boot, values.lcd1602Boot, before.lcd1602Boot, sizeof values.lcd1602Boot);
+  putText(kKeyLcd1602L1, values.lcd1602Line1, before.lcd1602Line1, sizeof values.lcd1602Line1);
+  putText(kKeyLcd1602L2, values.lcd1602Line2, before.lcd1602Line2, sizeof values.lcd1602Line2);
   putUInt(kKeyContTo, values.continuousTimeoutMin, before.continuousTimeoutMin);
-  putText(kKeyLoading, values.loading, before.loading);
-  putText(kKeyEyesStyle, values.eyesStyle, before.eyesStyle);
-  putText(kKeyAccessTok, values.accessToken, before.accessToken);
-  putText(kKeyLinkMode, values.linkMode, before.linkMode);
-  putText(kKeyRgbOrder, values.rgbOrder, before.rgbOrder);
+  putText(kKeyLoading, values.loading, before.loading, sizeof values.loading);
+  putText(kKeyEyesStyle, values.eyesStyle, before.eyesStyle, sizeof values.eyesStyle);
+  putText(kKeyAccessTok, values.accessToken, before.accessToken, sizeof values.accessToken);
+  putText(kKeyLinkMode, values.linkMode, before.linkMode, sizeof values.linkMode);
+  putText(kKeyRgbOrder, values.rgbOrder, before.rgbOrder, sizeof values.rgbOrder);
   putBool(kKeyOledRot, values.oledRotate180, before.oledRotate180);
   putUInt(kKeyWifiTxPower, values.wifiTxPowerQdbm, before.wifiTxPowerQdbm);
 
@@ -173,6 +235,18 @@ bool writeValues(const SettingsValues& values, const SettingsValues& before, boo
     }
 
     ok &= g_settingsPrefs.putBytes(kKeyServoRanges, blob, kServoRangesLen) == kServoRangesLen;
+  }
+
+  const FacePose& face = values.facePose;
+  const FacePose& oldFace = before.facePose;
+  const bool faceChanged = face.set != oldFace.set ||
+    (face.set && memcmp(face.values, oldFace.values, kFacePoseLen) != 0);
+
+  if (all || faceChanged) {
+    // Not set = no key. Preferences writes nothing for an empty blob.
+    ok &= face.set
+      ? g_settingsPrefs.putBytes(kKeyFacePose, face.values, kFacePoseLen) == kFacePoseLen
+      : !g_settingsPrefs.isKey(kKeyFacePose) || g_settingsPrefs.remove(kKeyFacePose);
   }
 
   return ok;
@@ -218,6 +292,11 @@ bool saveSettings(const SettingsPatch& patch) {
 
   SettingsValues next = g_settings;
   next.apply(patch);
+
+  if (!settingsValidateMicPin(next.micDataPin) || !settingsValidateMicPin(next.micPttPin) ||
+      next.micDataPin == next.micPttPin) {
+    return false;
+  }
 
   if (settingsPinClaimConflict(next)) {
     return false;
@@ -279,9 +358,10 @@ bool saveActions(const ActionList& actions) {
 }
 
 bool factoryResetSettings() {
-  // The hardware calibration survives a reset.
+  // The hardware calibration and desk face pose survive a reset.
   SettingsValues next = SettingsValues::defaults();
   next.servoRanges = g_settings.servoRanges;
+  next.facePose = g_settings.facePose;
   strlcpy(next.rgbOrder, g_settings.rgbOrder, sizeof(next.rgbOrder));
   next.oledRotate180 = g_settings.oledRotate180;
 

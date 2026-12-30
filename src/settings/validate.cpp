@@ -15,7 +15,7 @@ bool settingsValidateHostname(const char* hostname) {
     return false;
   }
 
-  const size_t len = strlen(hostname);
+  const size_t len = strnlen(hostname, SETTINGS_HOSTNAME_MAX_LEN + 1);
 
   if (len < 1 || len > SETTINGS_HOSTNAME_MAX_LEN) {
     return false;
@@ -99,7 +99,7 @@ bool settingsValidateAccessToken(const char* accessToken) {
     return false;
   }
 
-  const size_t len = strlen(accessToken);
+  const size_t len = strnlen(accessToken, SETTINGS_ACCESS_TOKEN_MAX_LEN + 1);
 
   if (len > SETTINGS_ACCESS_TOKEN_MAX_LEN) {
     return false;
@@ -128,7 +128,7 @@ bool settingsValidateWifiSsid(const char* wifiSsid) {
     return false;
   }
 
-  const size_t len = strlen(wifiSsid);
+  const size_t len = strnlen(wifiSsid, SETTINGS_WIFI_SSID_MAX_LEN + 1);
 
   return len >= 1 && len <= SETTINGS_WIFI_SSID_MAX_LEN;
 }
@@ -138,7 +138,8 @@ bool settingsValidateWifiPassword(const char* wifiPassword) {
     return false;
   }
 
-  return strlen(wifiPassword) <= SETTINGS_WIFI_PASSWORD_MAX_LEN;
+  return strnlen(wifiPassword, SETTINGS_WIFI_PASSWORD_MAX_LEN + 1) <=
+         SETTINGS_WIFI_PASSWORD_MAX_LEN;
 }
 
 bool ServoRanges::valid() const {
@@ -162,6 +163,43 @@ bool settingsValidatePushButtonPin(uint8_t pin) {
   return pin == 6 || pin == 7 || pin == 9 || pin == 20 || pin == 21;
 }
 
+bool settingsValidateMicPin(uint8_t pin) {
+  // GP9 is the onboard BOOT button, not an Extension-port pin.
+  return pin != 9 && settingsValidatePushButtonPin(pin);
+}
+
+void settingsRepairMicPins(uint8_t& dataPin, uint8_t& pttPin) {
+  if (dataPin == pttPin) {
+    dataPin = SETTINGS_DEFAULT_MIC_DATA_PIN;
+    pttPin = SETTINGS_DEFAULT_MIC_PTT_PIN;
+  }
+}
+
+const char* settingsMicPinPatchError(
+  const SettingsPatch& patch,
+  uint8_t currentData,
+  uint8_t currentPtt
+) {
+  if (patch.micDataPin && !settingsValidateMicPin(*patch.micDataPin)) {
+    return "mic_data_pin";
+  }
+
+  if (patch.micPttPin && !settingsValidateMicPin(*patch.micPttPin)) {
+    return "mic_ptt_pin";
+  }
+
+  const uint8_t data = patch.micDataPin.value_or(currentData);
+  const uint8_t ptt = patch.micPttPin.value_or(currentPtt);
+  if (data == ptt) {
+    if (patch.micDataPin && !patch.micPttPin) {
+      return "mic_data_pin";
+    }
+    return "mic_ptt_pin";
+  }
+
+  return nullptr;
+}
+
 bool settingsValidatePushButtonSound(const char* sound) {
   if (sound == nullptr) {
     return false;
@@ -170,6 +208,46 @@ bool settingsValidatePushButtonSound(const char* sound) {
   return strcmp(sound, "none") == 0 ||
          strcmp(sound, "bell") == 0 ||
          strcmp(sound, "click") == 0;
+}
+
+bool settingsValidateLcd1602Boot(const char* boot) {
+  if (boot == nullptr) {
+    return false;
+  }
+
+  return strcmp(boot, "none") == 0 ||
+         strcmp(boot, "last") == 0 ||
+         strcmp(boot, "config") == 0;
+}
+
+bool settingsValidateLcd1602Line(const char* line, size_t len) {
+  if (line == nullptr) {
+    return false;
+  }
+
+  if (len > SETTINGS_LCD1602_LINE_MAX_LEN) {
+    return false;
+  }
+
+  // Reject C0 controls (including embedded NUL) so serial settings.get JSON
+  // escaping stays in the 1024-byte sendJsonRes buffer (U+0001 → six escape
+  // bytes each) and JSON \u0000 cannot truncate past strlen.
+  for (size_t i = 0; i < len; i++) {
+    if (static_cast<unsigned char>(line[i]) < 0x20) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+bool settingsValidateLcd1602Line(const char* line) {
+  if (line == nullptr) {
+    return false;
+  }
+
+  return settingsValidateLcd1602Line(
+    line, strnlen(line, SETTINGS_LCD1602_LINE_MAX_LEN + 1));
 }
 
 bool settingsValidateRgbOrder(const char* rgbOrder) {
@@ -200,6 +278,30 @@ const char* SettingsPatch::invalidField() const {
 
   if (pushButtonPin && !settingsValidatePushButtonPin(*pushButtonPin)) {
     return "push_button_pin";
+  }
+
+  if (micDataPin && !settingsValidateMicPin(*micDataPin)) {
+    return "mic_data_pin";
+  }
+
+  if (micPttPin && !settingsValidateMicPin(*micPttPin)) {
+    return "mic_ptt_pin";
+  }
+
+  if (micDataPin && micPttPin && *micDataPin == *micPttPin) {
+    return "mic_ptt_pin";
+  }
+
+  if (lcd1602Boot != nullptr && !settingsValidateLcd1602Boot(lcd1602Boot)) {
+    return "lcd1602_boot";
+  }
+
+  if (lcd1602Line1 != nullptr && !settingsValidateLcd1602Line(lcd1602Line1)) {
+    return "lcd1602_line1";
+  }
+
+  if (lcd1602Line2 != nullptr && !settingsValidateLcd1602Line(lcd1602Line2)) {
+    return "lcd1602_line2";
   }
 
   if (continuousTimeoutMin && !settingsValidateContinuousTimeout(*continuousTimeoutMin)) {
@@ -233,6 +335,10 @@ const char* SettingsPatch::invalidField() const {
 
   if (wifiTxPowerDbm && !settingsValidateWifiTxPowerDbm(*wifiTxPowerDbm)) {
     return "wifi_tx_power";
+  }
+
+  if (facePose && !facePose->valid()) {
+    return "face_pose";
   }
 
   return nullptr;
@@ -273,4 +379,18 @@ const char* SettingsPatch::setupOnlyStep() const {
   }
 
   return nullptr;
+}
+
+bool FacePose::valid() const {
+  if (!set) {
+    return true;
+  }
+
+  for (const float value : values) {
+    if (!std::isfinite(value) || value < -1.0f || value > 1.0f) {
+      return false;
+    }
+  }
+
+  return true;
 }

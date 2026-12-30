@@ -18,11 +18,20 @@ struct SettingsValues {
   bool serialLog;
   bool pushButton;
   uint8_t pushButtonPin;
+  bool mic;
+  uint8_t micDataPin;
+  uint8_t micPttPin;
   char pushButtonSoundDown[SETTINGS_PUSH_BUTTON_SOUND_MAX_LEN + 1];
   char pushButtonSoundUp[SETTINGS_PUSH_BUTTON_SOUND_MAX_LEN + 1];
   char pushButtonSoundClick[SETTINGS_PUSH_BUTTON_SOUND_MAX_LEN + 1];
   char pushButtonSoundDoubleClick[SETTINGS_PUSH_BUTTON_SOUND_MAX_LEN + 1];
   char pushButtonSoundLongClick[SETTINGS_PUSH_BUTTON_SOUND_MAX_LEN + 1];
+  bool lcd1602;
+  bool lcd1602BacklightSleep;
+  bool lcd1602WelcomeHello;
+  char lcd1602Boot[SETTINGS_LCD1602_BOOT_MAX_LEN + 1];
+  char lcd1602Line1[SETTINGS_LCD1602_LINE_MAX_LEN + 1];
+  char lcd1602Line2[SETTINGS_LCD1602_LINE_MAX_LEN + 1];
   uint32_t continuousTimeoutMin;
   char loading[SETTINGS_LOADING_MAX_LEN + 1];
   char eyesStyle[SETTINGS_EYES_STYLE_MAX_LEN + 1];
@@ -32,6 +41,7 @@ struct SettingsValues {
   char rgbOrder[SETTINGS_RGB_ORDER_MAX_LEN + 1];
   bool oledRotate180;
   uint8_t wifiTxPowerQdbm;
+  FacePose facePose;
 
   static SettingsValues defaults();
 

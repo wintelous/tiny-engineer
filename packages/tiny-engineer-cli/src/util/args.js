@@ -32,6 +32,9 @@ export function stripGlobalFlags(argv) {
  * Parse shared flags from argv. Flags may appear before or after positionals
  * (e.g. `hook cursor -q`). Non-flag tokens go to `rest` in order.
  * @param {string[]} argv
+ * @param {{ passthroughUnknown?: boolean }} [options]
+ *   When `passthroughUnknown` is true, unrecognized `-…` tokens stay in `rest`
+ *   (for commands that parse their own `--key=value` flags, e.g. settings/ext).
  * @returns {{
  *   help: boolean,
  *   quiet: boolean,
@@ -42,7 +45,8 @@ export function stripGlobalFlags(argv) {
  *   error?: string,
  * }}
  */
-export function parseCommonArgs(argv) {
+export function parseCommonArgs(argv, options = {}) {
+  const passthroughUnknown = options.passthroughUnknown === true;
   let help = false;
   let quiet = false;
   /** @type {string | undefined} */
@@ -102,6 +106,10 @@ export function parseCommonArgs(argv) {
       continue;
     }
     if (arg.startsWith("-")) {
+      if (passthroughUnknown) {
+        rest.push(arg);
+        continue;
+      }
       return { help, quiet, url, transport, port, rest, error: `Unknown argument: ${arg}` };
     }
     rest.push(arg);
@@ -115,6 +123,8 @@ export function parseCommonArgs(argv) {
  * @returns {{
  *   wavPath?: string,
  *   name?: string,
+ *   cues?: string,
+ *   noCues?: boolean,
  *   url?: string,
  *   transport?: string,
  *   port?: string,
@@ -126,6 +136,8 @@ export function parsePlayArgs(argv) {
   /** @type {{
    *   wavPath?: string,
    *   name?: string,
+   *   cues?: string,
+   *   noCues?: boolean,
    *   url?: string,
    *   transport?: string,
    *   port?: string,
@@ -140,10 +152,27 @@ export function parsePlayArgs(argv) {
       opts.quiet = true;
       continue;
     }
+    if (arg === "--no-cues") {
+      opts.noCues = true;
+      continue;
+    }
+    if (arg === "--cues") {
+      // A cue file name may start with "-"; only a missing value or another
+      // long flag counts as "no value".
+      const value = argv[++i];
+      if (!value || value.startsWith("--")) return { quiet: opts.quiet, error: "--cues requires a value" };
+      opts.cues = value;
+      continue;
+    }
     if (arg === "--name" || arg === "--url" || arg === "--transport" || arg === "--port") {
       const value = argv[++i];
       if (!value || value.startsWith("-")) return { quiet: opts.quiet, error: `${arg} requires a value` };
       opts[/** @type {"name"|"url"|"transport"|"port"} */ (arg.slice(2))] = value;
+      continue;
+    }
+    if (arg.startsWith("--cues=")) {
+      opts.cues = arg.slice("--cues=".length);
+      if (!opts.cues) return { quiet: opts.quiet, error: "--cues requires a value" };
       continue;
     }
     if (arg.startsWith("--url=")) {
@@ -173,6 +202,7 @@ export function parsePlayArgs(argv) {
   }
 
   if (!opts.wavPath) return { quiet: opts.quiet, error: "play needs a WAV file" };
+  if (opts.cues && opts.noCues) return { quiet: opts.quiet, error: "use --cues or --no-cues, not both" };
   return opts;
 }
 

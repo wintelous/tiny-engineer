@@ -5,7 +5,7 @@ import { delay } from "./proc.js";
 /**
  * @param {string} op
  * @param {Record<string, unknown>} fields
- * @param {{ port?: string | null, configDir?: string }} [opts]
+ * @param {{ port?: string | null, configDir?: string, timeoutMs?: number }} [opts]
  */
 export async function daemonRobotRequest(op, fields = {}, opts = {}) {
   const conn = await ensureDaemon({ configDir: opts.configDir, port: opts.port ?? null });
@@ -13,7 +13,7 @@ export async function daemonRobotRequest(op, fields = {}, opts = {}) {
     const res = await conn.peer.request(
       "robot.request",
       { op, fields, port: opts.port ?? null },
-      15_000,
+      opts.timeoutMs ?? 15_000,
     );
     if (typeof res.error === "string") throw new Error(res.error);
     return /** @type {Record<string, unknown>} */ (res.result && /** @type {{ body?: Record<string, unknown> }} */ (res.result).body) ?? {};
@@ -23,14 +23,19 @@ export async function daemonRobotRequest(op, fields = {}, opts = {}) {
 }
 
 /**
- * @param {{ path: string, name?: string, port?: string | null, configDir?: string }} opts
+ * @param {{ path: string, cues?: string, name?: string, port?: string | null, configDir?: string }} opts
  */
 export async function daemonPlay(opts) {
   const conn = await ensureDaemon({ configDir: opts.configDir, port: opts.port ?? null });
   try {
     const res = await conn.peer.request(
       "play",
-      { path: opts.path, name: opts.name ?? "talking", port: opts.port ?? null },
+      {
+        path: opts.path,
+        ...(opts.cues ? { cues: opts.cues } : {}),
+        name: opts.name ?? "talking",
+        port: opts.port ?? null,
+      },
       11 * 60 * 1000,
     );
     if (typeof res.error === "string") throw new Error(res.error);
@@ -76,22 +81,46 @@ export async function daemonProbe(opts) {
 
 /**
  * @param {{
- *   channel: "serial.events" | "serial.logs",
+ *   channel: "serial.events" | "serial.logs" | "serial.audio",
  *   port?: string | null,
  *   configDir?: string,
  *   onLine: (line: string) => void,
- *   onLinkDown?: () => void,
+ *   onLinkDown?: (reason?: "drop" | "release") => void,
  *   onSubscribed?: () => void,
+ *   signal?: AbortSignal,
  * }} opts
  * @returns {Promise<"stop" | "replace" | "drop">}
  */
 export async function subscribeOnce(opts) {
   const conn = await ensureDaemon({ configDir: opts.configDir, port: opts.port ?? null });
-  const res = await conn.peer.request(
-    "subscribe",
-    { channel: opts.channel, port: opts.port ?? null },
-    5000,
-  );
+  if (opts.signal?.aborted) {
+    conn.socket.destroy();
+    return "stop";
+  }
+
+  // Ctrl+C during the subscribe RPC must not wait out the 5000 ms timeout.
+  const cancelRequest = () => {
+    conn.socket.destroy();
+  };
+  opts.signal?.addEventListener("abort", cancelRequest);
+  /** @type {Record<string, unknown>} */
+  let res;
+  try {
+    res = await conn.peer.request(
+      "subscribe",
+      { channel: opts.channel, port: opts.port ?? null },
+      5000,
+    );
+  } catch (err) {
+    if (opts.signal?.aborted) return "stop";
+    throw err;
+  } finally {
+    opts.signal?.removeEventListener("abort", cancelRequest);
+  }
+  if (opts.signal?.aborted) {
+    conn.socket.destroy();
+    return "stop";
+  }
   if (typeof res.error === "string") {
     conn.socket.destroy();
     throw new Error(res.error);
@@ -99,11 +128,29 @@ export async function subscribeOnce(opts) {
   opts.onSubscribed?.();
   return new Promise((resolve) => {
     let settled = false;
+    /** @type {(() => void) | null} */
+    let onAbort = null;
     const finish = (reason) => {
       if (settled) return;
       settled = true;
+      if (onAbort && opts.signal) {
+        opts.signal.removeEventListener("abort", onAbort);
+        onAbort = null;
+      }
       resolve(reason);
     };
+    if (opts.signal) {
+      if (opts.signal.aborted) {
+        conn.socket.destroy();
+        finish("stop");
+        return;
+      }
+      onAbort = () => {
+        conn.socket.destroy();
+        finish("stop");
+      };
+      opts.signal.addEventListener("abort", onAbort);
+    }
     conn.socket.on("close", () => {
       setTimeout(() => finish("drop"), 30);
     });
@@ -115,7 +162,10 @@ export async function subscribeOnce(opts) {
         const data = /** @type {{ data?: string }} */ (msg.params).data;
         if (typeof data === "string") opts.onLine(data);
       }
-      if (msg.method === "link-down") opts.onLinkDown?.();
+      if (msg.method === "link-down") {
+        const reason = /** @type {{ reason?: "drop" | "release" }} */ (msg.params)?.reason;
+        opts.onLinkDown?.(reason);
+      }
       if (msg.method === "bye") {
         const reason = /** @type {{ reason?: string }} */ (msg.params)?.reason;
         finish(reason === "replace" ? "replace" : "stop");
@@ -126,19 +176,21 @@ export async function subscribeOnce(opts) {
 
 /**
  * @param {{
- *   channel: "serial.events" | "serial.logs",
+ *   channel: "serial.events" | "serial.logs" | "serial.audio",
  *   port?: string | null,
  *   configDir?: string,
  *   onLine: (line: string) => void,
- *   onLinkDown?: () => void,
+ *   onLinkDown?: (reason?: "drop" | "release") => void,
  *   onSubscribed?: () => void,
+ *   signal?: AbortSignal,
  *   subscribe?: (opts: {
- *     channel: "serial.events" | "serial.logs",
+ *     channel: "serial.events" | "serial.logs" | "serial.audio",
  *     port?: string | null,
  *     configDir?: string,
  *     onLine: (line: string) => void,
- *     onLinkDown?: () => void,
+ *     onLinkDown?: (reason?: "drop" | "release") => void,
  *     onSubscribed?: () => void,
+ *     signal?: AbortSignal,
  *   }) => Promise<"stop" | "replace" | "drop">,
  * }} opts
  */
@@ -146,6 +198,7 @@ export async function followDaemonChannel(opts) {
   const subscribe = opts.subscribe ?? ((inner) => subscribeOnce(inner));
   let drops = 0;
   for (;;) {
+    if (opts.signal?.aborted) return;
     const reason = await subscribe({
       ...opts,
       onSubscribed() {

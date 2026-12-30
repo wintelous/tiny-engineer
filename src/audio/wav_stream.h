@@ -18,7 +18,8 @@ const char* wavClipPath(WavClip clip);
 const char* wavClipOledTitle(WavClip clip);
 
 bool wavStreamStart(WavClip clip);
-// Playback runs on the audio task; this refreshes volume and reports activity.
+// The audio task feeds DMA. This call refreshes volume and returns immediately
+// so the animation loop can update servo poses on each tick.
 bool wavStreamUpdate();
 void wavStreamStop();
 bool wavStreamIsPlaying(WavClip clip);

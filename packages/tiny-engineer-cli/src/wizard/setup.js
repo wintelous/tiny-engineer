@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 import {
@@ -12,10 +13,55 @@ import {
   resolveTransport,
 } from "../config/env.js";
 import { userEnvPath } from "../config/paths.js";
+import { AI_USAGE_LCD_KEY } from "../integrations/cursor/lcd-usage.js";
+import {
+  aiUsageLcdGuide,
+  aiUsageLcdPrompt,
+  aiUsageLcdSkipMessage,
+  budgetIdeIds,
+} from "./ai-usage-lcd.js";
+import { setupHelp } from "../help/setup.js";
+import { isOurHookCommand } from "../integrations/hook-command.js";
 import { all as allIntegrations, get as getIntegration } from "../integrations/registry.js";
-import { hookCommandFor } from "./cliPath.js";
+import { hookCommandFor, pathSafeCodexCommand } from "./cliPath.js";
 import { mergeEnvKey, readEnvKey, readJsonFile, writeJsonFile } from "./merge.js";
 import { ask, confirm, multiSelect } from "./prompt.js";
+
+/**
+ * Hook command written into IDE config. Codex pins Node because desktop PATH often omits nvm.
+ * @param {string} id
+ * @param {string} [command]
+ * @returns {string}
+ */
+function setupHookCommand(id, command) {
+  const base = command ? `${command} hook ${id}` : hookCommandFor(id);
+  return id === "codex" ? pathSafeCodexCommand(base) : base;
+}
+
+/**
+ * Setup, uninstall, and doctor identify hooks by Tiny Engineer launcher name.
+ * An override that detection cannot see would write hooks that later look missing.
+ * @param {import("../util/output.js").Output} out
+ * @param {string[]} ids
+ * @param {string} [command]
+ * @returns {boolean} true when the caller must stop
+ */
+function rejectUnidentifiableCommand(out, ids, command) {
+  for (const id of ids) {
+    const cliCommand = setupHookCommand(id, command);
+    if (isOurHookCommand(cliCommand, id)) continue;
+    if (command) {
+      out.error(
+        `--command ${command} is not a Tiny Engineer launcher (use tiny-engineer, tiny-engineer.js, tiny-engineer@<tag>, or a known tiny-engineer wrapper)`,
+      );
+    } else {
+      out.error(`hook command for ${id} is not identifiable as Tiny Engineer: ${cliCommand}`);
+    }
+    process.exitCode = 1;
+    return true;
+  }
+  return false;
+}
 
 /** Cold `npx` can exceed a few seconds; keep hook timeout comfortable. */
 const DEFAULT_TIMEOUT = 30;
@@ -27,11 +73,13 @@ const DEFAULT_TIMEOUT = 30;
  *   yes: boolean,
  *   all: boolean,
  *   dryRun: boolean,
+ *   global: boolean,
  *   url?: string,
  *   transport?: string,
  *   port?: string,
  *   token?: string,
  *   command?: string,
+ *   aiUsageLcd?: boolean,
  *   ides: string[],
  *   error?: string,
  * }}
@@ -41,6 +89,7 @@ export function parseSetupArgs(argv) {
   let yes = false;
   let all = false;
   let dryRun = false;
+  let globalHooks = false;
   /** @type {string | undefined} */
   let url;
   /** @type {string | undefined} */
@@ -51,6 +100,8 @@ export function parseSetupArgs(argv) {
   let token;
   /** @type {string | undefined} */
   let command;
+  /** @type {boolean | undefined} */
+  let aiUsageLcd;
   /** @type {string[]} */
   const ides = [];
 
@@ -72,25 +123,38 @@ export function parseSetupArgs(argv) {
       dryRun = true;
       continue;
     }
+    if (arg === "--global") {
+      globalHooks = true;
+      continue;
+    }
+    if (arg === "--ai-usage-lcd") {
+      aiUsageLcd = true;
+      continue;
+    }
+    if (arg === "--no-ai-usage-lcd") {
+      aiUsageLcd = false;
+      continue;
+    }
     if (arg === "--force-url" || arg === "--force-transport") {
       return {
         help,
         yes,
         all,
         dryRun,
+        global: globalHooks,
         ides,
         error: `${arg} removed; interactive setup confirms replaces, --yes keeps existing`,
       };
     }
     if (arg === "--url") {
       const next = argv[++i];
-      if (!next) return { help, yes, all, dryRun, ides, error: "--url requires a value" };
+      if (!next) return { help, yes, all, dryRun, global: globalHooks, ides, error: "--url requires a value" };
       url = next;
       continue;
     }
     if (arg.startsWith("--url=")) {
       url = arg.slice("--url=".length);
-      if (!url) return { help, yes, all, dryRun, ides, error: "--url requires a value" };
+      if (!url) return { help, yes, all, dryRun, global: globalHooks, ides, error: "--url requires a value" };
       continue;
     }
     if (arg === "--transport") {
@@ -148,7 +212,52 @@ export function parseSetupArgs(argv) {
     ides.push(arg);
   }
 
-  return { help, yes, all, dryRun, url, transport, port, token, command, ides };
+  return {
+    help,
+    yes,
+    all,
+    dryRun,
+    global: globalHooks,
+    url,
+    transport,
+    port,
+    token,
+    command,
+    aiUsageLcd,
+    ides,
+  };
+}
+
+/** Integrations that can install user-level hooks via `--global`. */
+const GLOBAL_HOOK_IDES = new Set(["cursor", "claude-code", "codex"]);
+
+/**
+ * Antigravity (and therefore `--all`) cannot install user-level hooks.
+ * @param {import("../util/output.js").Output} out
+ * @param {string[]} ids
+ * @returns {boolean} true when the caller must stop
+ */
+function rejectUnsupportedGlobal(out, ids) {
+  const rejected = ids.filter((id) => !GLOBAL_HOOK_IDES.has(id));
+  if (rejected.length === 0) return false;
+  out.error(`--global not supported for: ${rejected.join(", ")}`);
+  process.exitCode = 1;
+  return true;
+}
+
+/**
+ * @param {import("../util/output.js").Output} out
+ * @param {typeof ask} askFn
+ * @returns {Promise<boolean | null>} true = global, false = project, null = invalid
+ */
+async function askHookScope(out, askFn) {
+  const raw = await askFn("Hook scope (global or project)", "global");
+  const scopeAnswer = String(raw ?? "").trim().toLowerCase();
+  if (scopeAnswer === "global" || scopeAnswer === "g" || scopeAnswer === "") return true;
+  if (scopeAnswer === "project" || scopeAnswer === "p") return false;
+  out.error(`invalid hook scope ${scopeAnswer} (use global or project)`);
+  process.exitCode = 1;
+  return null;
 }
 
 /**
@@ -197,13 +306,13 @@ async function persistUserEnvKey(
   const existing = readEnvKey(envPath, key);
 
   if (existing !== null && existing === value) {
-    out.info(`user config ${label}: unchanged`);
+    out.info(secret ? `${label}: unchanged` : `${label}=${existing} (unchanged)`);
     return "unchanged";
   }
 
   if (existing !== null && existing !== value) {
     if (yes) {
-      out.info(`user config ${label}: kept existing (differs from proposed)`);
+      out.info(`${label}: kept existing`);
       return "kept";
     }
     const prompt = secret
@@ -211,18 +320,18 @@ async function persistUserEnvKey(
       : `Replace user config ${label}: ${existing} → ${value}?`;
     const ok = await confirmFn(prompt, false);
     if (!ok) {
-      out.info(`user config ${label}: kept existing`);
+      out.info(`${label}: kept existing`);
       return "kept";
     }
   }
 
   if (dryRun) {
-    out.info(`user config ${label}: would write ${secret ? "(secret)" : value}`);
+    out.info(`${label}: would write ${secret ? "(secret)" : value}`);
     return "dry-run";
   }
 
   const result = mergeEnvKey(envPath, key, value, { force: true, private: true });
-  out.ok(`user config ${label}: ${result}`);
+  out.ok(`${label}: ${result}`);
   return result;
 }
 
@@ -231,6 +340,7 @@ async function persistUserEnvKey(
  * @param {string[]} argv
  * @param {{
  *   projectRoot?: string,
+ *   home?: string,
  *   ask?: typeof ask,
  *   confirm?: typeof confirm,
  *   multiSelect?: typeof multiSelect,
@@ -241,6 +351,7 @@ export async function runSetup(
   argv,
   {
     projectRoot = process.cwd(),
+    home = homedir(),
     ask: askFn = ask,
     confirm: confirmFn = confirm,
     multiSelect: multiSelectFn = multiSelect,
@@ -253,12 +364,12 @@ export async function runSetup(
     return;
   }
   if (args.help) {
-    printSetupHelp();
+    console.log(setupHelp());
     return;
   }
 
   if (args.yes && !args.all && args.ides.length === 0) {
-    out.error("setup --yes requires --all or at least one ide id (cursor, claude-code, antigravity)");
+    out.error("setup --yes requires --all or at least one ide id (claude-code, cursor, codex, antigravity)");
     process.exitCode = 1;
     return;
   }
@@ -271,8 +382,12 @@ export async function runSetup(
     }
   }
 
+  if (args.global && (args.all || args.ides.length > 0)) {
+    const ids = args.all ? allIntegrations().map((integration) => integration.id) : args.ides;
+    if (rejectUnsupportedGlobal(out, ids)) return;
+  }
+
   const userEnv = userEnvPath();
-  out.info(`User config (global): ${userEnv}`);
   warnProjectOverrides(out, projectRoot);
 
   const detected = detectIntegrations(projectRoot);
@@ -291,13 +406,34 @@ export async function runSetup(
       detectedOpts.length > 0
         ? detectedOpts.map((d) => ({ id: d.id, label: d.name }))
         : detected.map((d) => ({ id: d.id, label: d.name }));
-    selected = await multiSelectFn("Install Tiny Engineer hooks for:", choices);
+    selected = await multiSelectFn("\nInstall Tiny Engineer hooks for:", choices);
   }
 
   if (selected.length === 0) {
     out.error("no integrations selected");
     process.exitCode = 1;
     return;
+  }
+
+  if (rejectUnidentifiableCommand(out, selected, args.command)) return;
+
+  if (!args.yes && !args.global) {
+    const globalChoice = await askHookScope(out, askFn);
+    if (globalChoice === null) return;
+    args.global = globalChoice;
+  }
+
+  if (args.global && rejectUnsupportedGlobal(out, selected)) return;
+
+  /** @type {"project" | "user"} */
+  const scope = args.global ? "user" : "project";
+
+  if (!(await confirmCodexTrustUnderstood(out, selected, scope, args.yes, confirmFn))) {
+    return;
+  }
+
+  if (!args.yes) {
+    out.info(`\nConnection, saved in ${userEnv}`);
   }
 
   /** @type {"http" | "serial"} */
@@ -321,10 +457,7 @@ export async function runSetup(
   } else {
     const current = resolveTransport(undefined);
     const defaultTransport = current.transport ?? DEFAULT_TRANSPORT;
-    const answer = await askFn(
-      `Host transport (http or serial) [user config]`,
-      defaultTransport,
-    );
+    const answer = await askFn("Transport (http or serial)", defaultTransport);
     const normalized = normalizeTransport(answer);
     if (!normalized) {
       out.error(`invalid transport ${answer} (use http or serial)`);
@@ -343,10 +476,10 @@ export async function runSetup(
 
   if (transport === "http") {
     if (!args.yes) {
-      url = await askFn(`Robot base URL [user config]`, url || getBaseUrl() || DEFAULT_URL);
+      url = await askFn("Robot URL", url || getBaseUrl() || DEFAULT_URL);
       // Prompt only when --token absent so Enter cannot wipe the flag.
       if (args.token === undefined) {
-        const tokenAnswer = await askFn(`Access token optional, Enter to skip [user config]`, "");
+        const tokenAnswer = await askFn("Access token, or empty to skip", "");
         token = tokenAnswer || undefined;
       }
     } else {
@@ -354,20 +487,18 @@ export async function runSetup(
     }
   } else if (!args.yes) {
     const portDefault = port || getSerialPort() || "";
-    const answer = await askFn(`Serial port optional, Enter to skip [user config]`, portDefault);
+    const answer = await askFn("Serial port to connect, empty = autodetect", portDefault);
     port = answer || undefined;
   }
 
-  if (!args.yes) {
-    const ok = await confirmFn(
-      `Write project hook configs for: ${selected.join(", ")}?`,
-      true,
-    );
-    if (!ok) {
-      out.info("setup cancelled");
-      process.exitCode = 0;
-      return;
-    }
+  const budgetIdes = budgetIdeIds(selected);
+  /** @type {boolean | undefined} */
+  let aiUsageLcd = args.aiUsageLcd;
+  if (budgetIdes.length === 0) {
+    if (aiUsageLcd !== undefined) out.info(aiUsageLcdSkipMessage(selected));
+    aiUsageLcd = undefined;
+  } else if (aiUsageLcd === undefined && !args.yes) {
+    aiUsageLcd = await confirmFn(aiUsageLcdPrompt(budgetIdes), false);
   }
 
   /** @type {import("../integrations/types.js").InstallPlan[]} */
@@ -381,22 +512,35 @@ export async function runSetup(
       return;
     }
 
-    const cliCommand = args.command
-      ? `${args.command} hook ${id}`
-      : hookCommandFor(id);
+    const cliCommand = setupHookCommand(id, args.command);
 
     const ctx = {
       projectRoot,
       cliCommand,
       timeout: DEFAULT_TIMEOUT,
       url,
+      scope,
+      home,
     };
     plans.push(integration.planInstall(ctx));
   }
 
+  if (!args.yes) {
+    const hookWhere = [...new Set(plans.map((plan) => plan.relativePath))].join(", ");
+    const ok = await confirmFn(`\nWrite hooks to ${hookWhere}?`, true);
+    if (!ok) {
+      out.info("setup cancelled");
+      process.exitCode = 0;
+      return;
+    }
+  }
+
+  /** @type {boolean | undefined} */
+  const aiUsageLcdPreview = aiUsageLcd;
+
   if (args.dryRun) {
     out.ok("dry-run — no files written");
-    out.info("Project hooks:");
+    out.info(scope === "user" ? "User hooks:" : "Project hooks:");
     for (const plan of plans) {
       out.info(`  ${plan.relativePath}`);
       out.info(`    events: ${plan.events.join(", ")}`);
@@ -413,36 +557,60 @@ export async function runSetup(
     if (transport === "serial" && port) {
       out.info(`  TINY_ENGINEER_PORT=${port}`);
     }
+    if (aiUsageLcdPreview !== undefined) {
+      out.info(`  ${AI_USAGE_LCD_KEY}=${aiUsageLcdPreview ? "1" : "0"}`);
+      if (aiUsageLcdPreview) {
+        for (const line of aiUsageLcdGuide(budgetIdes)) out.info(line);
+      }
+    }
+    printCodexTrustReminder(out, selected, scope);
     process.exitCode = 0;
     return;
   }
 
-  out.info("Project hooks:");
-  for (const id of selected) {
-    const integration = getIntegration(id);
-    const cliCommand = args.command
-      ? `${args.command} hook ${id}`
-      : hookCommandFor(id);
+  let codexWrote = false;
+  let codexTrustReminderPrinted = false;
+  const remindCodexTrust = () => {
+    if (codexTrustReminderPrinted || !selected.includes("codex")) return;
+    printCodexTrustReminder(out, selected, scope);
+    codexTrustReminderPrinted = true;
+  };
+
+  for (const plan of plans) {
+    const integration = getIntegration(plan.ide);
+    const cliCommand = setupHookCommand(plan.ide, args.command);
     const ctx = {
       projectRoot,
       cliCommand,
       timeout: DEFAULT_TIMEOUT,
       url,
+      scope,
+      home,
     };
-    const rel = integration.configRelativePath();
-    const abs = join(projectRoot, rel);
+    const abs = plan.path;
     const existing = readJsonFile(abs);
     if (existing === null && existsSync(abs)) {
-      out.error(`${rel} is not valid JSON; fix it before running setup`);
+      if (codexWrote) remindCodexTrust();
+      out.error(`${plan.relativePath} is not valid JSON; fix it before running setup`);
+      process.exitCode = 1;
+      return;
+    }
+    if (!integration?.applyInstall) {
+      if (codexWrote) remindCodexTrust();
+      out.error(`integration ${plan.ide} does not support setup`);
       process.exitCode = 1;
       return;
     }
     const merged = integration.applyInstall(ctx, existing);
     writeJsonFile(abs, merged);
-    out.ok(`  wrote ${rel}`);
+    out.ok(plan.relativePath);
+    if (plan.ide === "codex") {
+      codexWrote = true;
+      remindCodexTrust();
+    }
   }
 
-  out.info(`User config (global): ${userEnv}`);
+  if (args.yes) out.info(`User config: ${userEnv}`);
   await persistUserEnvKey(out, {
     key: "TINY_ENGINEER_TRANSPORT",
     value: transport,
@@ -486,34 +654,93 @@ export async function runSetup(
     });
   }
 
+  if (aiUsageLcd !== undefined) {
+    const budgetWrite = await persistUserEnvKey(out, {
+      key: AI_USAGE_LCD_KEY,
+      value: aiUsageLcd ? "1" : "0",
+      yes: args.yes,
+      dryRun: false,
+      label: AI_USAGE_LCD_KEY,
+      confirmFn,
+    });
+    if (aiUsageLcd && budgetWrite !== "kept") {
+      for (const line of aiUsageLcdGuide(budgetIdes)) out.info(line);
+    }
+  }
+
+  remindCodexTrust();
   out.ok("setup complete — run: tiny-engineer doctor");
   process.exitCode = 0;
 }
 
-function printSetupHelp() {
-  console.log(`Usage: tiny-engineer setup [ide...] [options]
-
-Merge Tiny Engineer hook commands into the current project (project-local).
-Connection prefs (transport, URL, port, token) go to user config (global).
-
-Options:
-  --all                   Install all integrations (cursor, claude-code, antigravity)
-  --yes, -y               Non-interactive (requires --all or ide args); keeps existing user config on conflict
-  --dry-run               Print plan without writing files
-  --transport <http|serial>
-                          Host transport for user config (default: http)
-  --url <base>            Robot URL when transport is http (user config)
-  --port <path>           Optional serial port when transport is serial (user config)
-  --token <value>         Optional HTTP access token (user config; omit to skip)
-  --command <prefix>      Override CLI launcher (default: npx -y tiny-engineer)
-  -h, --help              Show this help
-
-Examples:
-  npx -y tiny-engineer setup
-  npx -y tiny-engineer setup cursor --yes
-  npx -y tiny-engineer setup --all --yes --url http://192.168.1.10
-  npx -y tiny-engineer setup cursor --yes --transport serial
-  tiny-engineer setup --dry-run
-  tiny-engineer setup cursor --yes --command 'node packages/tiny-engineer-cli/bin/tiny-engineer.js'
-`);
+/**
+ * Codex skips unreviewed hooks. Remind after a Codex install or dry-run.
+ * @param {import("../util/output.js").Output} out
+ * @param {string[]} selected
+ * @param {"project" | "user"} scope
+ */
+function printCodexTrustReminder(out, selected, scope) {
+  if (!selected.includes("codex")) return;
+  printCodexImportant(out, scope);
 }
+
+/**
+ * Print the Codex trust block under an IMPORTANT header so it stands apart
+ * from the rest of setup output. Quiet mode still shows this required notice.
+ * @param {import("../util/output.js").Output} out
+ * @param {"project" | "user"} scope
+ */
+function printCodexImportant(out, scope) {
+  const write = (line) => {
+    if (out.quiet) console.error(line);
+    else out.info(line);
+  };
+  write("");
+  write(out.style.bold("IMPORTANT"));
+  for (const line of codexTrustLines(scope)) write(line);
+  write("");
+}
+
+/**
+ * @param {"project" | "user"} scope
+ * @returns {string[]}
+ */
+function codexTrustLines(scope) {
+  const lines = [
+    "Codex skips new or changed hooks until you review and trust them. Trust follows the hook definition, so review again after setup writes or edits hooks.",
+    "In the Codex CLI run /hooks. In the Codex desktop app use Review hooks or Settings → Hooks.",
+    "Codex hooks run in the Codex CLI and in ChatGPT Desktop Work mode. Chat mode does not run hooks.",
+  ];
+  if (scope === "project") {
+    lines.push("Project Codex hooks run only after the project is trusted.");
+  } else {
+    lines.push(
+      "User Codex hooks load in an untrusted project, but Codex still skips them until you review them.",
+    );
+  }
+  return lines;
+}
+
+/**
+ * Interactive Codex setup prints the trust rules and waits for an explicit yes.
+ * A no or empty answer reprints the IMPORTANT block and asks again.
+ * `--yes` prints the same rules later and does not prompt.
+ * @param {import("../util/output.js").Output} out
+ * @param {string[]} selected
+ * @param {"project" | "user"} scope
+ * @param {boolean} yes
+ * @param {typeof confirm} confirmFn
+ * @returns {Promise<boolean>}
+ */
+async function confirmCodexTrustUnderstood(out, selected, scope, yes, confirmFn) {
+  if (!selected.includes("codex") || yes) return true;
+  for (;;) {
+    printCodexImportant(out, scope);
+    const ok = await confirmFn(
+      "I understand Codex will skip these hooks until I review them",
+      false,
+    );
+    if (ok) return true;
+  }
+}
+

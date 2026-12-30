@@ -66,10 +66,12 @@ inline void writeMonoToSpeaker(const int16_t*,size_t count,uint8_t volume){
 }
 '''
 CHECK = r'''
+#include "src/audio/i2s_lease.cpp"
 #include "src/audio/wav_stream.cpp"
 int main(int argc,char** argv){
  assert(argc==2);std::ifstream f(argv[1],std::ios::binary);
  wavBytes.assign(std::istreambuf_iterator<char>(f),{});
+ i2sTakeForMic();assert(!wavStreamStart(WavClip::Welcome));i2sReturnToSpeaker();
  failMutex=true;assert(!wavStreamStart(WavClip::Welcome));failMutex=false;
  failTask=true;assert(!wavStreamStart(WavClip::Welcome));failTask=false;
  LittleFS.missing=true;assert(!wavStreamStart(WavClip::Welcome));LittleFS.missing=false;

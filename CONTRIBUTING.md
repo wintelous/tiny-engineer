@@ -7,7 +7,7 @@ This is a desk robot: firmware on an ESP32-C3, 3D-printed mechanics, and HTTP cl
 ## Ways to help
 
 - Firmware (`src/`, `include/`, `lib/`, `data/`)
-- Integrations: Cursor hooks, Antigravity CLI, Claude Code hooks, or any REST client ([docs/integration.md](docs/integration.md))
+- Integrations: Claude Code hooks, Cursor hooks, Codex hooks, Antigravity CLI, or any REST client ([docs/integration.md](docs/integration.md))
 - Docs, wiring, BOM corrections
 - CAD / printables (`3d_models/`)
 - Optional mods (`mods/`)
@@ -47,6 +47,9 @@ pio run -e expression-demo
 pio test -e native
 node scripts/expressions/generate.js --check
 node scripts/expressions/test-assets.js
+node scripts/integrations/sync-maps.js --check
+npm ci --prefix scripts/docs
+node scripts/docs/render-api.js --check
 npm test --prefix packages/tiny-engineer-cli
 npm test --prefix packages/tiny-engineer-cursor
 npm test --prefix packages/tiny-engineer-antigravity
@@ -60,7 +63,7 @@ python3 scripts/check_pcb.py
 
 **Firmware.** `pio run` plus native tests when you touch settings validation. Pin changes update [`include/pins.h`](include/pins.h) **and** [`docs/hardware/`](docs/hardware/) in the same PR.
 
-**HTTP / API.** Same PR must update the web UI API page ([`ui/src/views/ApiReference.tsx`](ui/src/views/ApiReference.tsx)) and [`docs/api.md`](docs/api.md). If the route list, params, or boot URLs changed, also update [`README.md`](README.md) and [`docs/hardware/testing.md`](docs/hardware/testing.md). See [.cursor/rules/sync-api-endpoints.mdc](.cursor/rules/sync-api-endpoints.mdc).
+**HTTP / API.** Same PR must update the contracts in [`docs/api/openapi.yaml`](docs/api/openapi.yaml) (REST), [`docs/api/asyncapi.yaml`](docs/api/asyncapi.yaml) (WebSocket), or [`docs/api/serial/protocol.yml`](docs/api/serial/protocol.yml) (USB serial). CLI help lives in [`packages/tiny-engineer-cli/src/help/`](packages/tiny-engineer-cli/src/help/) with essays under [`docs/api/cli/`](docs/api/cli/). Fragments under [`docs/api/rest/ops/`](docs/api/rest/ops/), [`docs/api/websocket/`](docs/api/websocket/), [`docs/api/serial/`](docs/api/serial/), and [`docs/api/cli/`](docs/api/cli/) are essays only (CLI flags come from the help modules). List each documented REST `operationId` in a section of [`docs/api/rest/doc.yml`](docs/api/rest/doc.yml); rendering fails when one is missing. Operations with `x-doc: false` stay off that list. Regenerate [`docs/api/rest.md`](docs/api/rest.md), [`docs/api/websocket.md`](docs/api/websocket.md), [`docs/api/serial.md`](docs/api/serial.md), [`docs/api/cli.md`](docs/api/cli.md), and the matching [`web/docs/api/`](web/docs/api/) pages with `npm ci --prefix scripts/docs` once, then `node scripts/docs/render-api.js`, and do not edit them by hand (map: [`docs/api.md`](docs/api.md)). If the route list, params, or boot URLs changed, also update [`README.md`](README.md) and [`docs/hardware/testing.md`](docs/hardware/testing.md). See [.cursor/rules/sync-api-endpoints.mdc](.cursor/rules/sync-api-endpoints.mdc).
 
 **Settings.** Follow the layer checklist in [docs/settings.md](docs/settings.md). Never log the raw `access_token` (set/unset only).
 
@@ -100,7 +103,7 @@ Format: `type(scope): summary`
 
 Scopes: `firmware`, `http`, `settings`, `anim`, `servos`, `wifi`, `integrations`, `cad`, `mods`, `pcb`, `docs`, `scripts`, `ci`, `web`, `cli`.
 
-`integrations` is anything under `packages/` (Cursor, Antigravity, Claude Code, later agent CLIs). Do not add a new scope per package.
+`integrations` is anything under `packages/` (Claude Code, Cursor, Codex, Antigravity, later agent CLIs), `skills/`, or `.claude-plugin/`. Do not add a new scope per package.
 
 `mods` is anything under `mods/`. Name the mod in the summary. Do not add a new scope per mod.
 

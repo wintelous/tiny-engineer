@@ -216,7 +216,8 @@ export async function serveDaemon(opts) {
       if (method === "play") {
         assertPortAllowed();
         const port = typeof params.port === "string" ? params.port : null;
-        const body = await link.play(String(params.path ?? ""), String(params.name ?? "talking"), port);
+        const cues = typeof params.cues === "string" && params.cues ? params.cues : null;
+        const body = await link.play(String(params.path ?? ""), String(params.name ?? "talking"), port, cues);
         reactions.onPortOpened();
         writeState();
         send(socket, { id, result: { ok: true, body } });
@@ -224,19 +225,26 @@ export async function serveDaemon(opts) {
       }
       if (method === "subscribe") {
         assertPortAllowed();
-        const channel = params.channel === "serial.logs" ? "serial.logs" : "serial.events";
+        const channel =
+          params.channel === "serial.logs"
+            ? "serial.logs"
+            : params.channel === "serial.audio"
+              ? "serial.audio"
+              : "serial.events";
         const port = typeof params.port === "string" ? params.port : null;
         await link.ensure(port);
         reactions.onPortOpened();
         writeState();
         const unsub = link.subscribe(channel, (line) => {
+          // A paused serial.audio reader must not grow the daemon queue for the whole hold.
+          if (channel === "serial.audio" && socket.writableLength > 65536) return;
           send(socket, { method: "event", params: { channel, data: line } });
         });
-        const unsubDown = channel === "serial.events"
-          ? link.onLinkDown(() => {
-            send(socket, { method: "link-down" });
-          })
-          : () => {};
+        const unsubDown = channel === "serial.logs"
+          ? () => {}
+          : link.onLinkDown((reason) => {
+            send(socket, { method: "link-down", params: { reason } });
+          });
         socket.on("close", () => {
           unsub();
           unsubDown();

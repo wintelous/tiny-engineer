@@ -8,7 +8,8 @@
 #include "api/busy.h"
 #include "audio/audio_cues.h"
 #include "audio/wav_stream.h"
-#include "extensions/push_button_sfx.h"
+#include "extensions/push_button/sfx.h"
+#include "audio/i2s_lease.h"
 #include "pins.h"
 #include "display/oled.h"
 #include "settings/settings.h"
@@ -16,6 +17,17 @@
 #include "serial_log.h"
 
 I2SClass I2S;
+
+bool speakerI2sBegin() {
+  const SpeakerI2sBegin args = speakerI2sBeginArgs();
+  I2S.setPins(args.bclk, args.lrc, args.din);
+  return I2S.begin(
+    I2S_MODE_STD,
+    args.sampleRate,
+    I2S_DATA_BIT_WIDTH_16BIT,
+    I2S_SLOT_MODE_STEREO
+  );
+}
 
 namespace {
 
@@ -101,6 +113,9 @@ bool initAudioStorage() {
 }
 
 void writeMonoToSpeaker(const int16_t* samples, size_t count, uint8_t volume) {
+  if (!i2sSpeakerWriteAllowed() || samples == nullptr || count == 0) {
+    return;
+  }
   constexpr size_t FRAMES = 256;
 
   constexpr size_t SLOTS = 2 * I2S_FRAME_REPEAT;  // stereo, each frame I2S_FRAME_REPEAT times
@@ -142,6 +157,9 @@ void playTone(
   float frequency,
   int durationMs
 ) {
+  if (!i2sSpeakerWriteAllowed()) {
+    return;
+  }
   constexpr int FRAMES = 512;
 
   int16_t buffer[FRAMES];
@@ -188,6 +206,9 @@ void playTone(
 }
 
 void playSilence(int durationMs) {
+  if (!i2sSpeakerWriteAllowed()) {
+    return;
+  }
   constexpr int FRAMES = 512;
 
   int16_t buffer[FRAMES] = {0};

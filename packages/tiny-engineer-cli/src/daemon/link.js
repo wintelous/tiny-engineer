@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 
+import { loadCueFile, withCueChunk } from "../robot/cues.js";
 import { hostCalloutPath } from "../robot/serial/client.js";
 
 /**
@@ -20,6 +21,8 @@ export function createSerialLink({ connect, preferredPort = null }) {
   let playActive = false;
   /** @type {Set<(line: string) => void>} */
   const eventSubs = new Set();
+  /** @type {Set<(line: string) => void>} */
+  const audioSubs = new Set();
   /** @type {Set<(line: string) => void>} */
   const logSubs = new Set();
   /** @type {Set<(reason: "drop" | "release") => void>} */
@@ -54,6 +57,12 @@ export function createSerialLink({ connect, preferredPort = null }) {
       const line = payload.toString("utf8");
       for (const fn of logSubs) fn(line);
     });
+    if (typeof opened.client.setMicHandler === "function") {
+      opened.client.setMicHandler((frame) => {
+        const line = Buffer.from(frame).toString("base64");
+        for (const fn of audioSubs) fn(line);
+      });
+    }
     if (typeof opened.client.setCloseHandler === "function") {
       opened.client.setCloseHandler(() => {
         if (session === opened) markDown();
@@ -191,23 +200,37 @@ export function createSerialLink({ connect, preferredPort = null }) {
      * @param {string} wavPath
      * @param {string} name
      * @param {string | null | undefined} port
+     * @param {string | null} [cuesPath] voice cue file, embedded as the `tecu` chunk
      */
-    async play(wavPath, name, port) {
+    async play(wavPath, name, port, cuesPath = null) {
       const current = await ensure(port);
       playActive = true;
       try {
-        const wav = readFileSync(wavPath);
-        return await current.client.play(wav, name);
+        let wav = readFileSync(wavPath);
+        let cueCount = 0;
+        if (cuesPath) {
+          // Checked again here: the file may have changed since the CLI read it.
+          const cues = loadCueFile(wavPath, { cuesPath });
+          if (cues) {
+            wav = withCueChunk(wav, cues.text);
+            cueCount = cues.count;
+          }
+        }
+        const body = await current.client.play(wav, name);
+        // The CLI checks this field: a daemon from before voice cues drops the
+        // `cues` param and does not send it.
+        return { ...body, cues: cueCount };
       } finally {
         playActive = false;
       }
     },
     /**
-     * @param {"serial.events" | "serial.logs"} channel
+     * @param {"serial.events" | "serial.logs" | "serial.audio"} channel
      * @param {(line: string) => void} fn
      */
     subscribe(channel, fn) {
-      const set = channel === "serial.logs" ? logSubs : eventSubs;
+      const set =
+        channel === "serial.logs" ? logSubs : channel === "serial.audio" ? audioSubs : eventSubs;
       set.add(fn);
       return () => set.delete(fn);
     },

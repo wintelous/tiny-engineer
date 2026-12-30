@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { createOutput } from "../src/util/output.js";
 import { createStyle } from "../src/util/style.js";
 import { mergeEnvKey, mergeEnvUrl, readEnvKey } from "../src/wizard/merge.js";
+import { AI_USAGE_LCD_KEY } from "../src/integrations/cursor/lcd-usage.js";
 import { parseSetupArgs, runSetup, warnProjectOverrides } from "../src/wizard/setup.js";
 
 test("parseSetupArgs --yes without ide fails at run time; parser ok", () => {
@@ -41,6 +42,18 @@ test("parseSetupArgs reads flags without force", () => {
   assert.equal(args.url, "http://x");
   assert.equal(args.transport, "serial");
   assert.equal(args.port, "/dev/ttyUSB0");
+  assert.equal(args.aiUsageLcd, undefined);
+});
+
+test("parseSetupArgs reads --global", () => {
+  const args = parseSetupArgs(["cursor", "--global", "--yes"]);
+  assert.equal(args.global, true);
+  assert.deepEqual(args.ides, ["cursor"]);
+});
+
+test("parseSetupArgs reads --ai-usage-lcd and --no-ai-usage-lcd", () => {
+  assert.equal(parseSetupArgs(["--ai-usage-lcd"]).aiUsageLcd, true);
+  assert.equal(parseSetupArgs(["--no-ai-usage-lcd"]).aiUsageLcd, false);
 });
 
 test("parseSetupArgs rejects removed force flags", () => {
@@ -94,6 +107,36 @@ test("runSetup --dry-run does not write files", async () => {
   }
 });
 
+test("runSetup --dry-run --ai-usage-lcd previews key without writing", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "te-setup-"));
+  const cfg = mkdtempSync(join(tmpdir(), "te-ucfg-"));
+  const prev = process.env.TINY_ENGINEER_CONFIG_DIR;
+  process.env.TINY_ENGINEER_CONFIG_DIR = cfg;
+  /** @type {string[]} */
+  const infos = [];
+  const out = createOutput({
+    quiet: false,
+    style: createStyle({ color: false }),
+    log: () => {},
+    error: (m) => infos.push(String(m)),
+  });
+  try {
+    await runSetup(out, ["cursor", "--yes", "--dry-run", "--ai-usage-lcd"], {
+      projectRoot: dir,
+    });
+    assert.equal(process.exitCode, 0);
+    assert.ok(infos.some((l) => l.includes(`${AI_USAGE_LCD_KEY}=1`)));
+    assert.equal(readEnvKey(join(cfg, "env"), AI_USAGE_LCD_KEY), null);
+    assert.equal(existsSync(join(cfg, "env")), false);
+  } finally {
+    if (prev === undefined) delete process.env.TINY_ENGINEER_CONFIG_DIR;
+    else process.env.TINY_ENGINEER_CONFIG_DIR = prev;
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(cfg, { recursive: true, force: true });
+    process.exitCode = 0;
+  }
+});
+
 test("runSetup --yes writes cursor hooks and user env not project .env", async () => {
   const dir = mkdtempSync(join(tmpdir(), "te-setup-"));
   const cfg = mkdtempSync(join(tmpdir(), "te-ucfg-"));
@@ -133,6 +176,78 @@ test("runSetup --yes writes cursor hooks and user env not project .env", async (
     const env = readFileSync(join(cfg, "env"), "utf8");
     assert.ok(env.includes("TINY_ENGINEER_URL=http://robot.test"));
     assert.ok(env.includes("TINY_ENGINEER_TRANSPORT=http"));
+  } finally {
+    if (prev === undefined) delete process.env.TINY_ENGINEER_CONFIG_DIR;
+    else process.env.TINY_ENGINEER_CONFIG_DIR = prev;
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(cfg, { recursive: true, force: true });
+    process.exitCode = 0;
+  }
+});
+
+test("runSetup rejects --command that detection cannot identify", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "te-setup-"));
+  const cfg = mkdtempSync(join(tmpdir(), "te-ucfg-"));
+  const prev = process.env.TINY_ENGINEER_CONFIG_DIR;
+  process.env.TINY_ENGINEER_CONFIG_DIR = cfg;
+  /** @type {string[]} */
+  const errs = [];
+  const out = createOutput({
+    quiet: false,
+    style: createStyle({ color: false }),
+    log: () => {},
+    error: (m) => errs.push(String(m)),
+  });
+  try {
+    await runSetup(out, ["cursor", "--yes", "--url", "http://robot.test", "--command", "te-dev"], {
+      projectRoot: dir,
+    });
+    assert.equal(process.exitCode, 1);
+    assert.ok(errs.some((e) => e.includes("--command te-dev") && e.includes("Tiny Engineer launcher")));
+    assert.equal(existsSync(join(dir, ".cursor", "hooks.json")), false);
+    assert.equal(existsSync(join(dir, ".claude", "settings.json")), false);
+    assert.equal(existsSync(join(dir, ".agents", "hooks.json")), false);
+    assert.equal(existsSync(join(cfg, "env")), false);
+
+    process.exitCode = 0;
+    errs.length = 0;
+    await runSetup(
+      out,
+      ["claude-code", "antigravity", "--yes", "--url", "http://robot.test", "--command", "te-dev"],
+      { projectRoot: dir },
+    );
+    assert.equal(process.exitCode, 1);
+    assert.ok(errs.some((e) => e.includes("--command te-dev")));
+    assert.equal(existsSync(join(dir, ".claude", "settings.json")), false);
+    assert.equal(existsSync(join(dir, ".agents", "hooks.json")), false);
+  } finally {
+    if (prev === undefined) delete process.env.TINY_ENGINEER_CONFIG_DIR;
+    else process.env.TINY_ENGINEER_CONFIG_DIR = prev;
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(cfg, { recursive: true, force: true });
+    process.exitCode = 0;
+  }
+});
+
+test("runSetup --command keeps a local tiny-engineer.js launcher", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "te-setup-"));
+  const cfg = mkdtempSync(join(tmpdir(), "te-ucfg-"));
+  const prev = process.env.TINY_ENGINEER_CONFIG_DIR;
+  process.env.TINY_ENGINEER_CONFIG_DIR = cfg;
+  const launcher = "node packages/tiny-engineer-cli/bin/tiny-engineer.js";
+  const out = createOutput({
+    quiet: true,
+    style: createStyle({ color: false }),
+    log: () => {},
+    error: () => {},
+  });
+  try {
+    await runSetup(out, ["cursor", "--yes", "--url", "http://robot.test", "--command", launcher], {
+      projectRoot: dir,
+    });
+    assert.equal(process.exitCode, 0);
+    const hooks = JSON.parse(readFileSync(join(dir, ".cursor", "hooks.json"), "utf8"));
+    assert.equal(hooks.hooks.stop[0].command, `${launcher} hook cursor`);
   } finally {
     if (prev === undefined) delete process.env.TINY_ENGINEER_CONFIG_DIR;
     else process.env.TINY_ENGINEER_CONFIG_DIR = prev;
@@ -292,6 +407,7 @@ test("interactive setup preserves --token when Enter would clear prompt", async 
     await runSetup(out, ["cursor", "--token", "from-flag"], {
       projectRoot: dir,
       ask: async (q, def = "") => {
+        if (String(q).includes("Hook scope")) return "project";
         if (String(q).includes("Access token")) {
           tokenPrompts.push(String(q));
           return "";
@@ -366,6 +482,7 @@ test("interactive setup confirms replace of differing user env URL", async () =>
     await runSetup(out, ["cursor", "--url", "http://new"], {
       projectRoot: dir,
       ask: async (q, def = "") => {
+        if (String(q).includes("Hook scope")) return "project";
         if (String(q).includes("Access token")) return "";
         return def || "http";
       },
@@ -403,6 +520,7 @@ test("interactive setup declines replace keeps stored URL", async () => {
     await runSetup(out, ["cursor", "--url", "http://new"], {
       projectRoot: dir,
       ask: async (q, def = "") => {
+        if (String(q).includes("Hook scope")) return "project";
         if (String(q).includes("Access token")) return "";
         return def || "http";
       },
@@ -439,6 +557,7 @@ test("interactive HTTP blank token does not write TINY_ENGINEER_TOKEN", async ()
     await runSetup(out, ["cursor", "--url", "http://robot.test"], {
       projectRoot: dir,
       ask: async (q, def = "") => {
+        if (String(q).includes("Hook scope")) return "project";
         if (String(q).includes("Access token")) return "";
         return def || "http";
       },
@@ -483,6 +602,496 @@ test("setup leaves existing project .env byte-identical", async () => {
     if (prev === undefined) delete process.env.TINY_ENGINEER_CONFIG_DIR;
     else process.env.TINY_ENGINEER_CONFIG_DIR = prev;
     rmSync(dir, { recursive: true, force: true });
+    rmSync(cfg, { recursive: true, force: true });
+    process.exitCode = 0;
+  }
+});
+
+test("runSetup --yes alone leaves AI usage LCD key unset", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "te-setup-"));
+  const cfg = mkdtempSync(join(tmpdir(), "te-ucfg-"));
+  const prev = process.env.TINY_ENGINEER_CONFIG_DIR;
+  process.env.TINY_ENGINEER_CONFIG_DIR = cfg;
+  mkdirSync(join(dir, ".cursor"));
+  const out = createOutput({
+    quiet: true,
+    style: createStyle({ color: false }),
+    log: () => {},
+    error: () => {},
+  });
+  try {
+    await runSetup(out, ["cursor", "--yes", "--url", "http://robot.test"], {
+      projectRoot: dir,
+    });
+    assert.equal(process.exitCode, 0);
+    assert.equal(readEnvKey(join(cfg, "env"), AI_USAGE_LCD_KEY), null);
+  } finally {
+    if (prev === undefined) delete process.env.TINY_ENGINEER_CONFIG_DIR;
+    else process.env.TINY_ENGINEER_CONFIG_DIR = prev;
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(cfg, { recursive: true, force: true });
+    process.exitCode = 0;
+  }
+});
+
+test("runSetup --yes --ai-usage-lcd writes 1", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "te-setup-"));
+  const cfg = mkdtempSync(join(tmpdir(), "te-ucfg-"));
+  const prev = process.env.TINY_ENGINEER_CONFIG_DIR;
+  process.env.TINY_ENGINEER_CONFIG_DIR = cfg;
+  mkdirSync(join(dir, ".cursor"));
+  const out = createOutput({
+    quiet: true,
+    style: createStyle({ color: false }),
+    log: () => {},
+    error: () => {},
+  });
+  try {
+    await runSetup(out, ["cursor", "--yes", "--url", "http://robot.test", "--ai-usage-lcd"], {
+      projectRoot: dir,
+    });
+    assert.equal(process.exitCode, 0);
+    assert.equal(readEnvKey(join(cfg, "env"), AI_USAGE_LCD_KEY), "1");
+  } finally {
+    if (prev === undefined) delete process.env.TINY_ENGINEER_CONFIG_DIR;
+    else process.env.TINY_ENGINEER_CONFIG_DIR = prev;
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(cfg, { recursive: true, force: true });
+    process.exitCode = 0;
+  }
+});
+
+test("runSetup --yes --no-ai-usage-lcd writes 0", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "te-setup-"));
+  const cfg = mkdtempSync(join(tmpdir(), "te-ucfg-"));
+  const prev = process.env.TINY_ENGINEER_CONFIG_DIR;
+  process.env.TINY_ENGINEER_CONFIG_DIR = cfg;
+  mkdirSync(join(dir, ".cursor"));
+  const out = createOutput({
+    quiet: true,
+    style: createStyle({ color: false }),
+    log: () => {},
+    error: () => {},
+  });
+  try {
+    await runSetup(out, ["cursor", "--yes", "--url", "http://robot.test", "--no-ai-usage-lcd"], {
+      projectRoot: dir,
+    });
+    assert.equal(process.exitCode, 0);
+    assert.equal(readEnvKey(join(cfg, "env"), AI_USAGE_LCD_KEY), "0");
+  } finally {
+    if (prev === undefined) delete process.env.TINY_ENGINEER_CONFIG_DIR;
+    else process.env.TINY_ENGINEER_CONFIG_DIR = prev;
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(cfg, { recursive: true, force: true });
+    process.exitCode = 0;
+  }
+});
+
+test("interactive setup AI usage confirm writes 1 or 0", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "te-setup-"));
+  const cfg = mkdtempSync(join(tmpdir(), "te-ucfg-"));
+  const prev = process.env.TINY_ENGINEER_CONFIG_DIR;
+  process.env.TINY_ENGINEER_CONFIG_DIR = cfg;
+  mkdirSync(join(dir, ".cursor"));
+  const out = createOutput({
+    quiet: true,
+    style: createStyle({ color: false }),
+    log: () => {},
+    error: () => {},
+  });
+  try {
+    await runSetup(out, ["cursor", "--url", "http://robot.test"], {
+      projectRoot: dir,
+      ask: async (q, def = "") => {
+        if (String(q).includes("Hook scope")) return "project";
+        if (String(q).includes("Access token")) return "";
+        return def || "http";
+      },
+      confirm: async (q) => {
+        if (String(q).includes("AI budget")) return true;
+        return true;
+      },
+    });
+    assert.equal(readEnvKey(join(cfg, "env"), AI_USAGE_LCD_KEY), "1");
+
+    await runSetup(out, ["cursor", "--url", "http://robot.test"], {
+      projectRoot: dir,
+      ask: async (q, def = "") => {
+        if (String(q).includes("Hook scope")) return "project";
+        if (String(q).includes("Access token")) return "";
+        return def || "http";
+      },
+      confirm: async (q) => {
+        if (String(q).includes("AI budget")) return false;
+        if (String(q).includes("Replace user config")) return true;
+        return true;
+      },
+    });
+    assert.equal(readEnvKey(join(cfg, "env"), AI_USAGE_LCD_KEY), "0");
+  } finally {
+    if (prev === undefined) delete process.env.TINY_ENGINEER_CONFIG_DIR;
+    else process.env.TINY_ENGINEER_CONFIG_DIR = prev;
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(cfg, { recursive: true, force: true });
+    process.exitCode = 0;
+  }
+});
+
+test("runSetup --global --dry-run prints user hooks and writes nothing", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "te-setup-"));
+  const home = mkdtempSync(join(tmpdir(), "te-home-"));
+  const cfg = mkdtempSync(join(tmpdir(), "te-ucfg-"));
+  const prev = process.env.TINY_ENGINEER_CONFIG_DIR;
+  process.env.TINY_ENGINEER_CONFIG_DIR = cfg;
+  /** @type {string[]} */
+  const infos = [];
+  const out = createOutput({
+    quiet: false,
+    style: createStyle({ color: false }),
+    log: () => {},
+    error: (m) => infos.push(String(m)),
+  });
+  const userHooks = join(home, ".cursor", "hooks.json");
+  try {
+    await runSetup(out, ["cursor", "--yes", "--global", "--dry-run"], { projectRoot: dir, home });
+    assert.equal(process.exitCode, 0);
+    assert.ok(infos.some((l) => l.includes("User hooks:")));
+    assert.ok(infos.some((l) => l.includes(userHooks)));
+    assert.equal(existsSync(userHooks), false);
+    assert.equal(existsSync(join(dir, ".cursor", "hooks.json")), false);
+    assert.equal(existsSync(join(dir, ".env")), false);
+  } finally {
+    if (prev === undefined) delete process.env.TINY_ENGINEER_CONFIG_DIR;
+    else process.env.TINY_ENGINEER_CONFIG_DIR = prev;
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cfg, { recursive: true, force: true });
+    process.exitCode = 0;
+  }
+});
+
+test("runSetup --global --yes writes only user cursor hooks", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "te-setup-"));
+  const home = mkdtempSync(join(tmpdir(), "te-home-"));
+  const cfg = mkdtempSync(join(tmpdir(), "te-ucfg-"));
+  const prev = process.env.TINY_ENGINEER_CONFIG_DIR;
+  process.env.TINY_ENGINEER_CONFIG_DIR = cfg;
+  const out = createOutput({
+    quiet: true,
+    style: createStyle({ color: false }),
+    log: () => {},
+    error: () => {},
+  });
+  try {
+    await runSetup(out, ["cursor", "--yes", "--global", "--url", "http://robot.test"], {
+      projectRoot: dir,
+      home,
+    });
+    assert.equal(process.exitCode, 0);
+    const hooks = JSON.parse(readFileSync(join(home, ".cursor", "hooks.json"), "utf8"));
+    assert.equal(hooks.hooks.stop[0].command, "npx -y tiny-engineer hook cursor");
+    assert.equal(existsSync(join(dir, ".cursor", "hooks.json")), false);
+    assert.equal(existsSync(join(dir, ".env")), false);
+    const env = readFileSync(join(cfg, "env"), "utf8");
+    assert.ok(env.includes("TINY_ENGINEER_URL=http://robot.test"));
+  } finally {
+    if (prev === undefined) delete process.env.TINY_ENGINEER_CONFIG_DIR;
+    else process.env.TINY_ENGINEER_CONFIG_DIR = prev;
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cfg, { recursive: true, force: true });
+    process.exitCode = 0;
+  }
+});
+
+test("runSetup --global --yes writes only user claude settings", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "te-setup-"));
+  const home = mkdtempSync(join(tmpdir(), "te-home-"));
+  const cfg = mkdtempSync(join(tmpdir(), "te-ucfg-"));
+  const prev = process.env.TINY_ENGINEER_CONFIG_DIR;
+  process.env.TINY_ENGINEER_CONFIG_DIR = cfg;
+  const out = createOutput({
+    quiet: true,
+    style: createStyle({ color: false }),
+    log: () => {},
+    error: () => {},
+  });
+  try {
+    await runSetup(out, ["claude-code", "--yes", "--global", "--url", "http://robot.test"], {
+      projectRoot: dir,
+      home,
+    });
+    assert.equal(process.exitCode, 0);
+    const settings = JSON.parse(readFileSync(join(home, ".claude", "settings.json"), "utf8"));
+    assert.equal(settings.hooks.Stop[0].hooks[0].command, "npx -y tiny-engineer hook claude-code");
+    assert.equal(settings.hooks.Stop[0].hooks[0].async, true);
+    assert.equal(existsSync(join(dir, ".claude", "settings.json")), false);
+    assert.equal(existsSync(join(dir, ".env")), false);
+  } finally {
+    if (prev === undefined) delete process.env.TINY_ENGINEER_CONFIG_DIR;
+    else process.env.TINY_ENGINEER_CONFIG_DIR = prev;
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cfg, { recursive: true, force: true });
+    process.exitCode = 0;
+  }
+});
+
+test("runSetup --global rejects antigravity and --all before writing hooks", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "te-setup-"));
+  const home = mkdtempSync(join(tmpdir(), "te-home-"));
+  const cfg = mkdtempSync(join(tmpdir(), "te-ucfg-"));
+  const prev = process.env.TINY_ENGINEER_CONFIG_DIR;
+  process.env.TINY_ENGINEER_CONFIG_DIR = cfg;
+  /** @type {string[]} */
+  const errs = [];
+  const out = createOutput({
+    quiet: false,
+    style: createStyle({ color: false }),
+    log: () => {},
+    error: (m) => errs.push(String(m)),
+  });
+  try {
+    await runSetup(out, ["antigravity", "--yes", "--global"], { projectRoot: dir, home });
+    assert.equal(process.exitCode, 1);
+    assert.ok(errs.some((e) => e.includes("not supported") && e.includes("antigravity")));
+    errs.length = 0;
+    process.exitCode = 0;
+
+    await runSetup(out, ["--all", "--yes", "--global"], { projectRoot: dir, home });
+    assert.equal(process.exitCode, 1);
+    assert.ok(
+      errs.some(
+        (e) => e.includes("not supported") && e.includes("antigravity") && !e.includes("claude-code"),
+      ),
+    );
+    assert.equal(existsSync(join(home, ".cursor", "hooks.json")), false);
+    assert.equal(existsSync(join(home, ".claude", "settings.json")), false);
+    assert.equal(existsSync(join(dir, ".claude", "settings.json")), false);
+    assert.equal(existsSync(join(dir, ".agents", "hooks.json")), false);
+    assert.equal(existsSync(join(cfg, "env")), false);
+  } finally {
+    if (prev === undefined) delete process.env.TINY_ENGINEER_CONFIG_DIR;
+    else process.env.TINY_ENGINEER_CONFIG_DIR = prev;
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cfg, { recursive: true, force: true });
+    process.exitCode = 0;
+  }
+});
+
+test("runSetup --global interactive rejects antigravity before prompts", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "te-setup-"));
+  const home = mkdtempSync(join(tmpdir(), "te-home-"));
+  /** @type {string[]} */
+  const errs = [];
+  let asked = false;
+  const out = createOutput({
+    quiet: false,
+    style: createStyle({ color: false }),
+    log: () => {},
+    error: (m) => errs.push(String(m)),
+  });
+  try {
+    await runSetup(out, ["--global"], {
+      projectRoot: dir,
+      home,
+      multiSelect: async () => ["antigravity"],
+      ask: async () => {
+        asked = true;
+        return "";
+      },
+    });
+    assert.equal(process.exitCode, 1);
+    assert.equal(asked, false);
+    assert.ok(errs.some((e) => e.includes("not supported") && e.includes("antigravity")));
+    assert.equal(existsSync(join(home, ".cursor", "hooks.json")), false);
+    assert.equal(existsSync(join(home, ".claude", "settings.json")), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+    process.exitCode = 0;
+  }
+});
+
+test("interactive setup asks hook scope when the IDE is already chosen", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "te-setup-"));
+  const home = mkdtempSync(join(tmpdir(), "te-home-"));
+  const cfg = mkdtempSync(join(tmpdir(), "te-ucfg-"));
+  const prev = process.env.TINY_ENGINEER_CONFIG_DIR;
+  process.env.TINY_ENGINEER_CONFIG_DIR = cfg;
+  /** @type {string[]} */
+  const questions = [];
+  /** @type {string[]} */
+  const confirms = [];
+  const out = createOutput({
+    quiet: true,
+    style: createStyle({ color: false }),
+    log: () => {},
+    error: () => {},
+  });
+  try {
+    await runSetup(out, ["cursor", "--url", "http://robot.test"], {
+      projectRoot: dir,
+      home,
+      ask: async (q, def = "") => {
+        questions.push(String(q));
+        if (String(q).includes("Hook scope")) {
+          assert.equal(def, "global");
+          return "";
+        }
+        if (String(q).includes("Access token")) return "";
+        return def || "http";
+      },
+      confirm: async (q) => {
+        confirms.push(String(q));
+        return true;
+      },
+    });
+    assert.equal(process.exitCode, 0);
+    assert.match(questions[0], /Hook scope/);
+    const write = confirms.find((q) => q.includes("Write hooks to"));
+    assert.ok(write?.includes(join(home, ".cursor", "hooks.json")));
+    const hooks = JSON.parse(readFileSync(join(home, ".cursor", "hooks.json"), "utf8"));
+    assert.equal(hooks.hooks.stop[0].command, "npx -y tiny-engineer hook cursor");
+    assert.equal(existsSync(join(dir, ".cursor", "hooks.json")), false);
+  } finally {
+    if (prev === undefined) delete process.env.TINY_ENGINEER_CONFIG_DIR;
+    else process.env.TINY_ENGINEER_CONFIG_DIR = prev;
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cfg, { recursive: true, force: true });
+    process.exitCode = 0;
+  }
+});
+
+test("interactive setup project answer writes project hooks", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "te-setup-"));
+  const home = mkdtempSync(join(tmpdir(), "te-home-"));
+  const cfg = mkdtempSync(join(tmpdir(), "te-ucfg-"));
+  const prev = process.env.TINY_ENGINEER_CONFIG_DIR;
+  process.env.TINY_ENGINEER_CONFIG_DIR = cfg;
+  const out = createOutput({
+    quiet: true,
+    style: createStyle({ color: false }),
+    log: () => {},
+    error: () => {},
+  });
+  try {
+    await runSetup(out, ["cursor", "--url", "http://robot.test"], {
+      projectRoot: dir,
+      home,
+      ask: async (q, def = "") => {
+        if (String(q).includes("Hook scope")) return "project";
+        if (String(q).includes("Access token")) return "";
+        return def || "http";
+      },
+      confirm: async () => true,
+    });
+    assert.equal(process.exitCode, 0);
+    assert.equal(existsSync(join(dir, ".cursor", "hooks.json")), true);
+    assert.equal(existsSync(join(home, ".cursor", "hooks.json")), false);
+  } finally {
+    if (prev === undefined) delete process.env.TINY_ENGINEER_CONFIG_DIR;
+    else process.env.TINY_ENGINEER_CONFIG_DIR = prev;
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cfg, { recursive: true, force: true });
+    process.exitCode = 0;
+  }
+});
+
+test("interactive setup global answer writes claude user settings", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "te-setup-"));
+  const home = mkdtempSync(join(tmpdir(), "te-home-"));
+  const cfg = mkdtempSync(join(tmpdir(), "te-ucfg-"));
+  const prev = process.env.TINY_ENGINEER_CONFIG_DIR;
+  process.env.TINY_ENGINEER_CONFIG_DIR = cfg;
+  /** @type {string[]} */
+  const questions = [];
+  /** @type {string[]} */
+  const confirms = [];
+  const out = createOutput({
+    quiet: true,
+    style: createStyle({ color: false }),
+    log: () => {},
+    error: () => {},
+  });
+  try {
+    await runSetup(out, ["claude-code", "--url", "http://robot.test"], {
+      projectRoot: dir,
+      home,
+      ask: async (q, def = "") => {
+        questions.push(String(q));
+        if (String(q).includes("Hook scope")) return "global";
+        if (String(q).includes("Access token")) return "";
+        return def || "http";
+      },
+      confirm: async (q) => {
+        confirms.push(String(q));
+        return true;
+      },
+    });
+    assert.equal(process.exitCode, 0);
+    assert.match(questions[0], /Hook scope/);
+    const write = confirms.find((q) => q.includes("Write hooks to"));
+    assert.ok(write?.includes(join(home, ".claude", "settings.json")));
+    assert.equal(write?.includes(".cursor/hooks.json"), false);
+    const settings = JSON.parse(readFileSync(join(home, ".claude", "settings.json"), "utf8"));
+    assert.equal(settings.hooks.Stop[0].hooks[0].command, "npx -y tiny-engineer hook claude-code");
+    assert.equal(existsSync(join(dir, ".claude", "settings.json")), false);
+  } finally {
+    if (prev === undefined) delete process.env.TINY_ENGINEER_CONFIG_DIR;
+    else process.env.TINY_ENGINEER_CONFIG_DIR = prev;
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cfg, { recursive: true, force: true });
+    process.exitCode = 0;
+  }
+});
+
+test("interactive setup asks IDE before hook scope", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "te-setup-"));
+  const home = mkdtempSync(join(tmpdir(), "te-home-"));
+  const cfg = mkdtempSync(join(tmpdir(), "te-ucfg-"));
+  const prev = process.env.TINY_ENGINEER_CONFIG_DIR;
+  process.env.TINY_ENGINEER_CONFIG_DIR = cfg;
+  /** @type {string[]} */
+  const steps = [];
+  const out = createOutput({
+    quiet: true,
+    style: createStyle({ color: false }),
+    log: () => {},
+    error: () => {},
+  });
+  try {
+    await runSetup(out, ["--url", "http://robot.test"], {
+      projectRoot: dir,
+      home,
+      multiSelect: async (title) => {
+        steps.push(String(title));
+        return ["cursor"];
+      },
+      ask: async (q, def = "") => {
+        steps.push(String(q));
+        if (String(q).includes("Hook scope")) return "global";
+        if (String(q).includes("Access token")) return "";
+        return def || "http";
+      },
+      confirm: async () => true,
+    });
+    assert.equal(process.exitCode, 0);
+    const ideAt = steps.findIndex((step) => step.includes("Install Tiny Engineer hooks"));
+    const scopeAt = steps.findIndex((step) => step.includes("Hook scope"));
+    assert.ok(ideAt >= 0 && scopeAt > ideAt);
+    assert.equal(existsSync(join(home, ".cursor", "hooks.json")), true);
+    assert.equal(existsSync(join(dir, ".cursor", "hooks.json")), false);
+  } finally {
+    if (prev === undefined) delete process.env.TINY_ENGINEER_CONFIG_DIR;
+    else process.env.TINY_ENGINEER_CONFIG_DIR = prev;
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
     rmSync(cfg, { recursive: true, force: true });
     process.exitCode = 0;
   }

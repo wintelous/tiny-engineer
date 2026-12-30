@@ -5,6 +5,8 @@ export const ANIM_NAMES = new Set([
   "reading",
   "thinking",
   "talking",
+  "listening",
+  "waiting",
   "ring",
   "welcome",
   "attention",
@@ -21,6 +23,7 @@ export const PLAY_ANIM_NAMES = new Set([
   "typing",
   "reading",
   "thinking",
+  "waiting",
   "none",
 ]);
 

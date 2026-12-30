@@ -7,6 +7,7 @@ import { ServoTrack } from "../components/ServoTrack";
 import { DEFAULT_SERVO_RANGES, inRange, type Range, SERVO_NAMES, savedRanges } from "../servos";
 import { useStatus } from "../status/status";
 import { END_CALIBRATION, ServoCalibration } from "./ServoCalibration";
+import { FacePoseSection } from "./FacePoseSection";
 
 // One joint selector drives both the plain move and the calibration, so the
 // joint on screen is always the joint that moves.
@@ -20,6 +21,7 @@ export function ServoControl() {
   // Angle of the first calibration move; null while not calibrating.
   const [calibrateFrom, setCalibrateFrom] = useState<number | null>(null);
   const calibrating = calibrateFrom !== null;
+  const [manualMoves, setManualMoves] = useState(0);
   const [min, max] = ranges[index];
   const mid = (min + max) / 2;
   const value = parseFloat(angle);
@@ -42,13 +44,17 @@ export function ServoControl() {
   }
 
   async function move(target: string) {
-    await perform({
+    const result = await perform({
       path: "/test/servo",
       request: { method: "POST", json: { index, angle: Number(target) } },
       pending: "Moving servo…",
       failure: "Move failed",
       done: `Servo ${index} moved to ${target}°.`,
     });
+
+    if (result?.ok === true) {
+      setManualMoves((count) => count + 1);
+    }
   }
 
   async function startCalibration() {
@@ -172,6 +178,9 @@ export function ServoControl() {
               </Button>
             </div>
           </ConfigSection>
+          {settings && (
+            <FacePoseSection settings={settings} ranges={ranges} manualMoves={manualMoves} />
+          )}
         </>
       )}
     </section>

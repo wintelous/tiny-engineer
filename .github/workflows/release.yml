@@ -33,7 +33,8 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-pio-
       - name: Install PlatformIO
-        run: pip install -U platformio
+        run: |
+          pip install -U --only-binary :all: platformio
       - name: Build firmware
         run: pio run
       - name: Build LittleFS image
@@ -113,7 +114,7 @@ jobs:
           )
           PY
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           files: |
             dist/tiny-engineer-${{ github.ref_name }}-bootloader.bin
@@ -134,4 +135,4 @@ jobs:
 
             All **four** files are required for a clean first flash or web install. App + LittleFS alone is enough only when bootloader and partition table are already on the chip.
 
-            Web flash: [jamro.github.io/tiny-engineer/flash/](https://jamro.github.io/tiny-engineer/flash/) — pick this tag (or any release that ships `manifest.json`). Offsets above match this tag’s `partitions.csv`. Usual path: clone the tagged commit and run `pio run -t upload` (see [docs/flash.md](https://github.com/jamro/tiny-engineer/blob/main/docs/flash.md)).
+            Web flash: [tinyengineer.dev/build/flash/](https://tinyengineer.dev/build/flash/) — pick this tag (or any release that ships `manifest.json`). Offsets above match this tag’s `partitions.csv`. Usual path: clone the tagged commit and run `pio run -t upload` (see [docs/flash.md](https://github.com/jamro/tiny-engineer/blob/main/docs/flash.md)).

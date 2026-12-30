@@ -51,15 +51,19 @@ Request, response, log, and event payloads MUST use JSON. Stream frames that car
 - **THEN** audio bytes are sent in binary stream frames without Base64 encoding
 
 ### Requirement: Audio stream flow control
-During WAV (or PCM) streaming, the device MUST apply credit-based flow control so the host does not send more outstanding stream payload than the device advertises. The device MUST refuse to accept stream data that would exceed its advertised credits.
+During host-to-device WAV (or PCM) play streaming, the device MUST apply credit-based flow control so the host does not send more outstanding play stream payload than the device advertises. The device MUST refuse to accept play stream data that would exceed its advertised credits. Device-to-host microphone PCM MUST NOT use this credit window.
 
 #### Scenario: Credits gate chunks
 - **WHEN** the host has exhausted stream credits
-- **THEN** the host MUST wait for additional credits before sending further stream payload frames
+- **THEN** the host MUST wait for additional credits before sending further play stream payload frames
 
 #### Scenario: Successful play completes
 - **WHEN** the host opens a play stream, sends WAV data within credits, and closes the stream
 - **THEN** the device plays the audio and returns a successful play completion response
+
+#### Scenario: Microphone uplink is outside play credits
+- **WHEN** the microphone extension sends a PCM chunk to the host
+- **THEN** the device does not wait for play-stream credits and does not require the host to grant credits
 
 ### Requirement: CDC buffers sized for stream frames
 The device MUST size USB CDC receive (and transmit) buffers so that one maximum legal stream DATA frame, including COBS overhead and delimiter, fits without RX overflow under normal `serialLinkPoll` latency. Advertised play credits MUST NOT imply a single host chunk larger than that capacity. When the device rejects a stream DATA chunk, it MUST inform the host (error response, event, or equivalent) rather than remaining silent until the host credit wait times out.
@@ -109,12 +113,38 @@ While the device is unprovisioned or in setup AP provisioning, the serial API MU
 - **WHEN** the setup AP is active and the host sends serial op `servos_park`
 - **THEN** the device performs park and does not reject solely for provisioning state
 
+### Requirement: Serial settings include LCD 1602 fields
+`settings.get` over serial MUST include the `lcd1602`, `lcd1602_backlight_sleep`, `lcd1602_welcome_hello`, `lcd1602_boot`, `lcd1602_line1`, and `lcd1602_line2` fields with the same types and defaults as `GET /settings`. `settings.set` MUST accept those keys with the same validation and immediate-apply behavior as `POST /settings`. Other settings fields not already returned or accepted by serial MAY remain deferred (full GET `/settings` parity is not claimed by this change alone).
+
+#### Scenario: Enable LCD over serial
+- **WHEN** the host sends `settings.set` with `{"lcd1602": true}` after provisioning
+- **THEN** the extension becomes active without reboot and a later `settings.get` reports `lcd1602` true
+
+#### Scenario: Invalid boot mode rejected
+- **WHEN** the host sends `settings.set` with `{"lcd1602_boot": "welcome"}`
+- **THEN** the device answers **400** and does not save the value
+
+#### Scenario: Follow sleep field over serial
+- **WHEN** the host sends `settings.set` with `{"lcd1602_backlight_sleep": false}` after provisioning
+- **THEN** a later `settings.get` reports `lcd1602_backlight_sleep` false and does not include `lcd1602_backlight_boot`
+
+#### Scenario: Welcome hello field over serial
+- **WHEN** the host sends `settings.set` with `{"lcd1602_welcome_hello": true}` after provisioning
+- **THEN** a later `settings.get` reports `lcd1602_welcome_hello` true
+
+### Requirement: Ext op is part of the serial control surface
+The serial protocol MUST document and implement `op` **`ext`** for extension APIs as specified by the `extension-serial` capability. Day-to-day control over serial MUST include `ext` for registered extensions (LCD 1602 in this change).
+
+#### Scenario: Ext listed among control ops
+- **WHEN** a provisioned host sends a valid `ext` request for a registered LCD route
+- **THEN** the device does not reject solely because `ext` is an unknown op
+
 ### Requirement: Feature parity with HTTP control surface
-The serial API MUST expose the same day-to-day control operations as the HTTP JSON API, including animations, settings read/write, hardware tests, servo test, health, factory reset, streamed WAV play with optional animation name, and servo park.
+The serial API MUST expose the same day-to-day control operations as the HTTP JSON API, including animations, settings read/write, hardware tests, servo test, health, factory reset, streamed WAV play with optional animation name, servo park, and **extension APIs via `ext` for registered extensions**. Settings read/write MUST include at least the fields already supported plus the **`lcd1602*` slice** in this change; remaining HTTP settings fields remain a known gap until a later change closes full GET `/settings` parity.
 
 #### Scenario: Settings over serial
 - **WHEN** the host requests current settings over serial
-- **THEN** the device returns the same settings fields exposed by `GET /settings` (excluding secrets)
+- **THEN** the device returns at least the previously supported serial settings fields plus the `lcd1602*` fields (excluding secrets)
 
 #### Scenario: Play with pose over serial
 - **WHEN** the host streams a WAV with an allowed play animation name over serial
@@ -123,6 +153,10 @@ The serial API MUST expose the same day-to-day control operations as the HTTP JS
 #### Scenario: Park over serial matches HTTP
 - **WHEN** the host sends serial op `servos_park`
 - **THEN** the device applies the same park semantics as `POST /servos/park`
+
+#### Scenario: Extension text over serial
+- **WHEN** the host sends a valid `ext` POST for LCD text while the extension is on and hardware is present
+- **THEN** the device updates the display with the same semantics as `POST /extensions/lcd1602/text`
 
 ### Requirement: Future device-initiated events
 The protocol MUST reserve and define an event message type so the device can later send unsolicited notifications to the host without changing the framing layer.
@@ -148,3 +182,39 @@ When an active serial play session rejects stream DATA (bad stream id, over cred
 #### Scenario: Second play after failed feed
 - **WHEN** a serial play feed has failed and the session was aborted
 - **THEN** a new play request on serial or HTTP may start (subject to normal validation) without requiring reboot
+
+### Requirement: Device-to-host microphone PCM
+While the microphone extension is capturing, each PCM chunk it can queue MUST be one serial stream frame. The payload MUST be raw binary, not Base64, in the microphone WebSocket layout, and MUST fit in one frame under the existing maximum payload size. The stream kind MUST be uplink-only and MUST NOT be play data, credit, end, or error.
+
+#### Scenario: Uplink frame is binary
+- **WHEN** the microphone extension captures a chunk and the serial link can accept it
+- **THEN** the host receives one stream frame whose payload is the binary sequence and samples, not JSON and not Base64
+
+### Requirement: Microphone serial frame drop does not stall
+A microphone frame that cannot be queued MUST be dropped, and the device MUST NOT block. That frame MUST NOT resolve or fail a play credit wait.
+
+#### Scenario: Full serial buffer does not stall
+- **WHEN** a microphone chunk cannot be queued on serial
+- **THEN** the device continues, that chunk is absent on serial, and an in-progress play credit wait is unchanged
+
+### Requirement: USB-only emits microphone PCM
+USB-only mode MUST still emit microphone stream frames for chunks the link accepts.
+
+#### Scenario: USB-only still emits microphone PCM
+- **WHEN** the device is in USB-only mode and the user holds the button
+- **THEN** captured chunks that fit on the link are sent as microphone stream frames
+
+### Requirement: Serial settings include microphone fields
+`settings.get` over serial MUST include `mic`, `mic_data_pin`, and `mic_ptt_pin` with the same types and defaults as `GET /settings`. `settings.set` MUST accept those keys with the same validation, pin-conflict rejection, and immediate apply as `POST /settings`.
+
+#### Scenario: Get reports defaults
+- **WHEN** the host calls `settings.get` on a fresh device
+- **THEN** the body includes `mic` false, `mic_data_pin` 6, and `mic_ptt_pin` 7
+
+#### Scenario: Set enables and applies
+- **WHEN** the host `settings.set` includes `mic` true
+- **THEN** the extension is active before the next reboot and a later `settings.get` reports `mic` true
+
+#### Scenario: Invalid pin rejected
+- **WHEN** the host `settings.set` includes `mic_data_pin` 8
+- **THEN** the device answers an error, and the stored pins are unchanged

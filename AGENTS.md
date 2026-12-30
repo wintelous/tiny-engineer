@@ -12,8 +12,9 @@ Tiny Engineer is an open-source ESP32-C3 Wi-Fi desk robot: 3D-printed mechanics,
 | --- | --- |
 | `src/`, `include/`, `lib/`, `data/` | Firmware (PlatformIO) |
 | `ui/` | Web control panel (Vite, TypeScript, Preact); `pio run` builds it into one minified page and embeds it gzipped in the firmware |
-| `packages/` | HTTP / hook CLIs (Cursor, Antigravity, Claude Code, …) — scope `integrations` |
+| `packages/` | HTTP / hook CLIs (Claude Code, Cursor, Codex, Antigravity, …) — scope `integrations` |
 | `skills/` | Agent skills shared by Claude Code, Cursor and Antigravity — scope `integrations` |
+| `.claude-plugin/` | Claude Code plugin marketplace; the `tiny-engineer` plugin ships `skills/` plus inline Claude Code hooks — scope `integrations` |
 | `3d_models/` | CAD and printables (CERN-OHL-S) |
 | `mods/` | Optional mods; models under `mods/<name>/3d_models/` (CERN-OHL-S) |
 | `hardware/` | KiCad boards (CERN-OHL-S) |
@@ -31,6 +32,9 @@ pio run -e expression-demo
 pio test -e native
 node scripts/expressions/generate.js --check
 node scripts/expressions/test-assets.js
+node scripts/integrations/sync-maps.js --check
+npm ci --prefix scripts/docs
+node scripts/docs/render-api.js --check
 npm test --prefix packages/tiny-engineer-cli
 npm test --prefix packages/tiny-engineer-cursor
 npm test --prefix packages/tiny-engineer-antigravity
@@ -61,19 +65,17 @@ Significant: logic, types, APIs, headers, firmware under `src/` / `include/` / `
 
 When adding, removing, or changing method, path, or query params of any HTTP route, update in the **same** change:
 
-1. **Web UI API page** — [`ui/src/views/ApiReference.tsx`](ui/src/views/ApiReference.tsx): endpoint table and param lists for `/anim`, `/settings`, `/test/servo`
-2. **API reference** — [`docs/api.md`](docs/api.md)
+1. **API reference** — REST fields/params/statuses live in [`docs/api/openapi.yaml`](docs/api/openapi.yaml); WebSocket channels/messages in [`docs/api/asyncapi.yaml`](docs/api/asyncapi.yaml); USB serial framing/ops in [`docs/api/serial/protocol.yml`](docs/api/serial/protocol.yml); CLI help in [`packages/tiny-engineer-cli/src/help/`](packages/tiny-engineer-cli/src/help/) with essays under [`docs/api/cli/`](docs/api/cli/). Fragments under [`docs/api/rest/ops/`](docs/api/rest/ops/), [`docs/api/websocket/`](docs/api/websocket/), [`docs/api/serial/`](docs/api/serial/), and [`docs/api/cli/`](docs/api/cli/) are essays only (CLI flags come from the help modules). List each documented REST `operationId` in a section of [`docs/api/rest/doc.yml`](docs/api/rest/doc.yml); rendering fails when one is missing. Operations with `x-doc: false` stay off that list. [`docs/api/rest.md`](docs/api/rest.md), [`docs/api/websocket.md`](docs/api/websocket.md), [`docs/api/serial.md`](docs/api/serial.md), [`docs/api/cli.md`](docs/api/cli.md), and the matching [`web/docs/api/`](web/docs/api/) pages are generated; run `npm ci --prefix scripts/docs` once, then `node scripts/docs/render-api.js`, and do not edit them by hand (map: [`docs/api.md`](docs/api.md); legacy serial map: [`docs/serial.md`](docs/serial.md))
+2. **On-device reference** — [`ui/src/views/ApiReference.tsx`](ui/src/views/ApiReference.tsx) lists routes with one-line descriptions and supported parameters. Match the values in the REST reference.
 3. **Summaries** — if the endpoint list, params, or boot URLs changed: [`README.md`](README.md) and [`docs/hardware/testing.md`](docs/hardware/testing.md)
 4. **Route table** — add the route to `kRoutes` in [`src/http/routes.cpp`](src/http/routes.cpp) with its access rule. 404 and 405 answers come from that table
-
-Web UI API page: one-line route descriptions only (except supported-parameter lists). Param values must match `docs/api.md` exactly.
 
 ## Commits
 
 Format: `type(scope): summary` (imperative, lowercase type, no trailing period; PR title same).
 
 Scopes: `firmware`, `http`, `settings`, `anim`, `servos`, `wifi`, `integrations`, `cad`, `mods`, `pcb`, `docs`, `scripts`, `ci`.  
-`integrations` = anything under `packages/` or `skills/`. Do not add a new scope per package.  
+`integrations` = anything under `packages/`, `skills/` or `.claude-plugin/`. Do not add a new scope per package.  
 `mods` = anything under `mods/`. Name the mod in the summary. Do not add a new scope per mod.
 
 Breaking rules, SemVer mapping, and examples: [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -89,7 +91,9 @@ Breaking rules, SemVer mapping, and examples: [CONTRIBUTING.md](CONTRIBUTING.md)
 - **Mods** — optional add-ons under `mods/<mod_name>/`. Models live in `3d_models/{cad,parts}/`. Commit `type(mods)` and name the mod in the summary. `feat(mods)` / `fix(mods)` do not version stock CAD. See [mods/README.md](mods/README.md).
 - **PCB** — [docs/pcb.md](docs/pcb.md) checklist + KiCad review rules below. Run `python3 scripts/check_pcb.py` (KiCad 10). New board paths need `REUSE.toml`. CERN-OHL-S.
 - **Motion** — poses −1..1 mapped to saved min/max; see [docs/robot-movement.md](docs/robot-movement.md). Do not widen NVS servo clamps without testing on a real robot.
+- **OLED eye styles** — add/register under [`src/display/eyes/styles/`](src/display/eyes/styles/README.md). Keep `draw` cheap so I2S audio does not underrun (slow/gappy speech, clipped welcome); see **Keep audio fed** in that README.
 - **Secrets** — no `.env`, tokens, or Wi-Fi passwords in logs or screenshots.
+- **Code quality** — maintainability over speed; do not weaken quality gates. Rules: [docs/code-quality.md](docs/code-quality.md).
 
 ## KiCad / PCB review
 
@@ -117,11 +121,13 @@ Contribute/review process: [docs/pcb.md](docs/pcb.md). `expected-nets.yml`: [doc
 
 | Topic | Doc |
 | --- | --- |
-| HTTP API | [docs/api.md](docs/api.md) |
+| API (REST, WebSocket, serial, CLI) | [docs/api.md](docs/api.md) |
 | Drive robot from any IDE | [docs/integration.md](docs/integration.md) |
 | Settings layers | [docs/settings.md](docs/settings.md) |
 | Servo axes / ranges | [docs/robot-movement.md](docs/robot-movement.md) |
+| OLED eye styles / audio underrun | [src/display/eyes/styles/README.md](src/display/eyes/styles/README.md#keep-audio-fed-i2s-underrun) |
 | Tests | [docs/testing.md](docs/testing.md) |
+| Code quality / technical debt | [docs/code-quality.md](docs/code-quality.md) |
 | PCB / KiCad | [docs/pcb.md](docs/pcb.md) |
 | Humans contributing | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | Docs index | [docs/README.md](docs/README.md) |

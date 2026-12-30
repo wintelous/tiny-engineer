@@ -3,14 +3,14 @@ import { HealthStrip } from "./HealthStrip";
 
 const CARDS = [
   ["/animations", "Animations", "Pick a gesture — typing, reading, thinking, talking, and more."],
-  ["/servo", "Servo control", "Move individual servos to any angle."],
+  ["/servo", "Servo control", "Move a joint, recalibrate its range, or set the face pose."],
   ["/tests", "Hardware tests", "Try the speaker, screen, LEDs, and servo sweep."],
   [
     "/config",
     "Config",
-    "Device name, timeouts, volume, eyes style, boot behavior, serial logging, API token, and saved WiFi networks. Servo ranges, screen orientation, and RGB mapping are retuned in setup mode after factory reset.",
+    "Device name, timeouts, volume, eye style, boot behavior, serial logging, API token, saved Wi-Fi networks, and transmit power.",
   ],
-  ["/api", "API reference", "Full endpoint list, parameters, and curl-friendly docs."],
+  ["/api", "API reference", "HTTP endpoints and parameters for this firmware."],
 ] as const;
 
 export function Home() {

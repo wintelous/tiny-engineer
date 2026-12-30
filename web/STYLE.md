@@ -397,13 +397,21 @@ Do not copy any one reference literally.
 
 ### Current
 
-- `/` — full landing (hero + See it work → Build your own); copy in [`landing-page.md`](landing-page.md)
-- `/flash/` — USB web installer (ESP Web Tools)
-- `/customise/` — tile hub for screens editor + optional mods
-- `/screens/` — laptop screen insert generator; sizes from `presets.json`, written by `scripts/laptop_screens.py`
-- `/assembly/` — interactive 3D assembly viewer
+- `/` — full landing (hero + Control it → Build your own → Customise and extend → Join the community); copy in [`landing-page.md`](landing-page.md). The community section stays hidden while `web/community/builds.json` `published` is false.
+- Missing URLs use [`404.html`](404.html). It is `noindex`, has no canonical, and is not in the sitemap. GitHub Pages serves it with HTTP 404.
+- `/gallery/` — photos of the robot, with a switch to community builds. Drop the original in `media/gallery/` and add an entry to `gallery/photos.json` (`src` and `thumb` relative to `web/`, `alt`, optional `caption`, `width`/`height` for the original, `thumbWidth`/`thumbHeight` for the grid). The grid in `index.html` is generated from that JSON; after editing it, run `node scripts/web/make-card-images.js`, then `node scripts/web/render-gallery-page.js`. The grid `src` is the WebP from that command. The 5:4 JPEG in `media/gallery-thumbs/` stays the thumb file. **Original** opens the file in `media/gallery/` unchanged.
+- `/gallery/community/` — curated community builds. The card list in `index.html` is generated from `web/community/builds.json`; after editing the JSON, run `node scripts/web/make-card-images.js`, then `node scripts/web/render-community-page.js`. `noindex` until `published` is true. `/community/` redirects here.
+- `/docs/` — four tiles: assembly guide (`/build/`), the API index (`/docs/api/`), the GitHub docs folder, and FAQ (`/docs/faq/`). Each tile sends `docs-tile` with id `assembly`, `api`, `github`, or `faq`. `/docs/api/` is the intro (transports, auth, audio, try-one-call curl) and four tiles. `/docs/api/rest/` (OpenAPI), `/docs/api/websocket/` (AsyncAPI), `/docs/api/serial/` (`protocol.yml`), and `/docs/api/cli/` (CLI help modules) are generated with `node scripts/docs/render-api.js` (`--check` in CI). `/docs/faq/` is the public FAQ: 14 groups and 99 questions from `docs/Tiny-Engineer-FAQ.md`, with a group nav.
+- `/build/flash/` — USB web installer (ESP Web Tools)
+- `/customise/` — tile hub for screens editor, eye styles gallery + optional mods
+- `/customise/screens/` — laptop screen insert generator: pick the printed servo size, design or drop a screenshot, then download an A4 sheet; sizes from `presets.json`, written by `scripts/laptop_screens.py`
+- `/customise/eyes/` — OLED eye style gallery (classic / kaomoji / dots / kawaii); canvas previews in `js/eyes-preview.js`
+- `/customise/halloween/` — one page per mod (photo, what you print, extra parts, how it attaches). Halloween plays a YouTube clip from that photo (`js/video-poster.js`, click to load). The GitHub README stays the build guide. Umami counts a page view per mod; the build-guide link sends `customise-guide` with that mod id.
+- `/customise/bell-button/`, `/customise/lcd-cabinet/`, `/customise/microphone/` — same mod page pattern, then 3D previews of the printable parts grouped by color (copper, then black) and same-origin 3MF/STL downloads (`js/mod-print.js`). Assembly steps stay in the GitHub build guide. Bell plays a YouTube clip from the photo. A download sends `print-download` with id `<mod>-<part>` (for example `bell-button-Bell`) and format `3mf` or `stl`. Print-page ids stay the stock part id (`Bell`).
+- `/customise/magnetic-hats/` — same print-files pattern, grouped by hat (head cover, then top hat, Santa hat, and miner helmet) instead of copper/black (`js/magnetic-hats-print.js`). A servo card sits before the head cover. `MagneticHat` starts on the servo selected in the assembly guide (`sg90`, `fs0307`, `es9051`); a missing or unknown choice falls back to SG90. The dropdown marks that pick and can change the cover files on this page only. Hat files do not depend on the servo.
+- `/build/assembly/` — interactive 3D assembly viewer
 
-**Site header:** do not hand-edit nav links per page. Use [`js/site-header.js`](js/site-header.js) (`data-page` + `data-root`). Canonical link set documented in [`landing-page.md`](landing-page.md#nav-canonical).
+**Site header:** do not hand-edit nav links per page. Use [`js/site-header.js`](js/site-header.js) (`data-page` + `data-root`). Canonical link set documented in [`landing-page.md`](landing-page.md#nav-canonical). Links that do not fit the column collapse into a Menu panel; the GitHub star count stays on the bar. The tab icon is [`favicon.svg`](favicon.svg), the gear cropped from the logo, not a second mark redrawn per size.
 
 ### Homepage structure
 
@@ -427,7 +435,7 @@ Show:
 
 #### 3. Control It
 
-Show API examples and agent integrations (Cursor, Claude Code, Antigravity, raw HTTP).
+Show API examples and agent integrations (Claude Code, Cursor, Codex, Antigravity, raw HTTP).
 
 #### 4. How It Works
 
@@ -462,7 +470,15 @@ Links to:
 - print files
 - setup guide (`docs/getting-started.md`)
 
-#### 7. Footer
+#### 7. Customise and extend
+
+Photo of the desk set, then three practical doors: bell shortcut, LCD budget, eyes / screens / next mod. CTA to `/customise/`.
+
+#### 8. Join the community
+
+Photo-first cards, same `5 / 4` cover crop as customise tiles. Up to six featured builds. Hidden until the gallery is published. Caption under the photo, including the words "Built by".
+
+#### 9. Footer
 
 Keep it minimal and slightly playful.
 
@@ -481,7 +497,7 @@ New pages should share header/nav/footer patterns and this palette so the site f
 
 - Maintain contrast for primary text on `--bg` / `--panel` (do not lighten muted text further for body copy).
 - Do not convey state by color alone; pair LEDs with a text label (`ONLINE`, `READY`, error sentence).
-- Web Serial flasher requires Chromium (Chrome/Edge) and HTTPS; say so in UI copy on `/flash/`.
+- Web Serial flasher requires Chromium (Chrome/Edge) and HTTPS; say so in UI copy on `/build/flash/`.
 - Prefer semantic headings and real `<button>` / links over clickable `<div>`s.
 
 ---
@@ -498,4 +514,4 @@ When making design decisions, prefer the option that feels:
 
 GitHub Pages is deployed from `web/` via [`.github/workflows/pages.yml`](../.github/workflows/pages.yml). One-time: repo **Settings → Pages → Source → GitHub Actions**.
 
-Firmware install manifests ship on each `v*` Release as `manifest.json`. Pages deploy mirrors those assets via `scripts/build_flash_catalog.py` into `web/flash/firmware/<tag>/` and `web/flash/releases.json` (same-origin; browser cannot fetch Release CDN bins due to CORS). The flasher must load `releases.json`, not GitHub download URLs.
+Firmware install manifests ship on each `v*` Release as `manifest.json`. Pages deploy mirrors those assets via `scripts/build_flash_catalog.py` into `web/build/flash/firmware/<tag>/` and `web/build/flash/releases.json` (same-origin; browser cannot fetch Release CDN bins due to CORS). The flasher must load `releases.json`, not GitHub download URLs.

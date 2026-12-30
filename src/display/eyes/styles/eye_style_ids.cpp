@@ -9,6 +9,8 @@ constexpr const char* kEyeStyleIds[] = {
   "kaomoji",
   "cover",
   "dots",
+  "kawaii",
+  "evil",
 };
 
 }  // namespace

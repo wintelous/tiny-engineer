@@ -13,6 +13,7 @@ PRELUDE = r'''
 #include <cstdint>
 #include <vector>
 #include "pins.h"
+#include "audio/i2s_lease.cpp"
 using std::min;
 constexpr double PI=3.14159265358979323846;
 uint8_t volume=100;
@@ -32,6 +33,13 @@ CHECK = r'''
 int main() {
   static_assert(SAMPLE_RATE==22050 && I2S_SAMPLE_RATE==44100);
   std::vector<int16_t> input(601);
+  i2sTakeForMic();
+  writeMonoToSpeaker(input.data(),input.size(),100);
+  playTone(1000,200);
+  playSilence(200);
+  assert(I2S.pcm.empty());
+  i2sReturnToSpeaker();
+  assert(speakerI2sBeginArgs().sampleRate==44100);
   for(size_t i=0;i<input.size();i++) input[i]=i%2 ? -32768 : 32767;
   writeMonoToSpeaker(input.data(),input.size());
   assert(I2S.pcm.size()==input.size()*4);
@@ -77,7 +85,7 @@ def main():
         cpp, exe = Path(tmp) / "check.cpp", Path(tmp) / "check"
         cpp.write_text(PRELUDE + source[start:end] + CHECK)
         subprocess.run(["g++", "-std=c++17", "-DTE_BOARD_SUPERMINI", "-Wall", "-Wextra", "-Werror",
-                        f"-I{ROOT / 'include'}", str(cpp), "-o", str(exe)], check=True)
+                        f"-I{ROOT / 'include'}", f"-I{ROOT / 'src'}", str(cpp), "-o", str(exe)], check=True)
         subprocess.run([str(exe)], check=True)
     print("PASS: 44.1 kHz output, unchanged PCM duration/pitch, full-scale and single volume scaling, stereo and silence")
 

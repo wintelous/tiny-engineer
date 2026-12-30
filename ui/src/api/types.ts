@@ -38,6 +38,15 @@ export interface Settings {
   serial_log: boolean;
   push_button: boolean;
   push_button_pin: number;
+  mic: boolean;
+  mic_data_pin: number;
+  mic_ptt_pin: number;
+  lcd1602: boolean;
+  lcd1602_backlight_sleep: boolean;
+  lcd1602_welcome_hello: boolean;
+  lcd1602_boot: "none" | "last" | "config";
+  lcd1602_line1: string;
+  lcd1602_line2: string;
   continuous_timeout: number;
   loading: LoadingMode;
   eyes_style: string;
@@ -50,6 +59,8 @@ export interface Settings {
   oled_rotate_180: boolean;
   // dBm, 2–20 in 0.5 steps.
   wifi_tx_power: number;
+  // [head, neck, body] in -1..1, or [] when no face pose is set.
+  face_pose: number[];
   wifi_networks: string[];
   reboot_required?: boolean;
   wifi_connect_success?: boolean;

@@ -32,12 +32,14 @@ expressions::Expression expressionFor(
 
   switch (mode) {
     case EyeMode::Idle:
+    case EyeMode::Waiting:
       return expressions::Expression::Idle;
     case EyeMode::Typing:
     case EyeMode::Thinking:
       return expressions::Expression::Thinking;
     case EyeMode::Reading:
     case EyeMode::Attention:
+    case EyeMode::Listening:
       return expressions::Expression::Curious;
     case EyeMode::Ring:
       return expressions::Expression::Surprise;

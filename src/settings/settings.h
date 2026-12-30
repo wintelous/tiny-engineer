@@ -18,8 +18,24 @@ constexpr bool SETTINGS_DEFAULT_WELCOME = true;
 constexpr bool SETTINGS_DEFAULT_SERIAL_LOG = false;
 constexpr bool SETTINGS_DEFAULT_PUSH_BUTTON = false;
 constexpr uint8_t SETTINGS_DEFAULT_PUSH_BUTTON_PIN = 20;
+constexpr bool SETTINGS_DEFAULT_MIC = false;
+#if defined(TE_BOARD_SUPERMINI)
+// GP6 and GP7 are dedicated to the RGB LED.
+constexpr uint8_t SETTINGS_DEFAULT_MIC_DATA_PIN = 20;
+constexpr uint8_t SETTINGS_DEFAULT_MIC_PTT_PIN = 21;
+#else
+constexpr uint8_t SETTINGS_DEFAULT_MIC_DATA_PIN = 6;
+constexpr uint8_t SETTINGS_DEFAULT_MIC_PTT_PIN = 7;
+#endif
 constexpr const char* SETTINGS_DEFAULT_PUSH_BUTTON_SOUND = "none";
 constexpr size_t SETTINGS_PUSH_BUTTON_SOUND_MAX_LEN = 8;
+constexpr bool SETTINGS_DEFAULT_LCD1602 = false;
+constexpr bool SETTINGS_DEFAULT_LCD1602_BACKLIGHT_SLEEP = true;
+constexpr bool SETTINGS_DEFAULT_LCD1602_WELCOME_HELLO = false;
+constexpr const char* SETTINGS_DEFAULT_LCD1602_BOOT = "none";
+constexpr size_t SETTINGS_LCD1602_BOOT_MAX_LEN = 8;
+constexpr size_t SETTINGS_LCD1602_LINE_MAX_LEN = 64;
+constexpr uint8_t SETTINGS_DEFAULT_LCD1602_BRIGHTNESS = 50;
 constexpr uint32_t SETTINGS_DEFAULT_CONTINUOUS_TIMEOUT_MIN = 5;
 constexpr const char* SETTINGS_DEFAULT_LOADING = "progress";
 constexpr const char* SETTINGS_DEFAULT_EYES_STYLE = "classic";
@@ -61,12 +77,23 @@ constexpr uint8_t SETTINGS_DEFAULT_WIFI_TX_POWER_QDBM = 80;
 #endif
 constexpr uint8_t SETTINGS_WIFI_TX_POWER_MIN_QDBM = 8;   // 2 dBm
 constexpr uint8_t SETTINGS_WIFI_TX_POWER_MAX_QDBM = 80;  // 20 dBm
+constexpr size_t SETTINGS_FACE_POSE_COUNT = 3;
 
 struct ServoRanges {
   uint8_t mins[SETTINGS_SERVO_COUNT];
   uint8_t maxs[SETTINGS_SERVO_COUNT];
 
   // Every angle within 0..SETTINGS_SERVO_ANGLE_MAX and each min below its max.
+  bool valid() const;
+};
+
+// Optional "face me" pose in animation units (-1 = saved min, 0 = mid, 1 = max),
+// in the order head, neck, body. `set` false means the user did not set one.
+struct FacePose {
+  bool set;
+  float values[SETTINGS_FACE_POSE_COUNT];
+
+  // Not set, or every value finite and within -1..1.
   bool valid() const;
 };
 
@@ -79,6 +106,15 @@ struct SettingsPatch {
   std::optional<bool> serialLog;
   std::optional<bool> pushButton;
   std::optional<uint8_t> pushButtonPin;
+  std::optional<bool> mic;
+  std::optional<uint8_t> micDataPin;
+  std::optional<uint8_t> micPttPin;
+  std::optional<bool> lcd1602;
+  std::optional<bool> lcd1602BacklightSleep;
+  std::optional<bool> lcd1602WelcomeHello;
+  const char* lcd1602Boot = nullptr;
+  const char* lcd1602Line1 = nullptr;
+  const char* lcd1602Line2 = nullptr;
   std::optional<uint32_t> continuousTimeoutMin;
   const char* loading = nullptr;
   const char* eyesStyle = nullptr;
@@ -89,6 +125,8 @@ struct SettingsPatch {
   std::optional<bool> oledRotate180;
   // dBm, 2-20 in 0.5 dBm steps.
   std::optional<float> wifiTxPowerDbm;
+  // A FacePose with `set` false clears the saved pose.
+  std::optional<FacePose> facePose;
 
   // API name of the first field set to an invalid value, or nullptr.
   const char* invalidField() const;
@@ -108,6 +146,15 @@ bool settingsWelcomeEnabled();
 bool settingsSerialLogEnabled();
 bool settingsPushButton();
 uint8_t settingsPushButtonPin();
+bool settingsMic();
+uint8_t settingsMicDataPin();
+uint8_t settingsMicPttPin();
+bool settingsLcd1602();
+bool settingsLcd1602BacklightSleep();
+bool settingsLcd1602WelcomeHello();
+const char* settingsLcd1602Boot();
+const char* settingsLcd1602Line1();
+const char* settingsLcd1602Line2();
 uint32_t settingsContinuousTimeoutMin();
 const char* settingsLoading();
 const char* settingsEyesStyle();
@@ -134,6 +181,7 @@ const char* settingsRgbOrder();
 bool settingsOledRotate180();
 // Saved Wi-Fi TX power cap in quarter-dBm.
 uint8_t settingsWifiTxPowerQdbm();
+const FacePose& settingsFacePose();
 
 // True once the saved hostname, loading screen or WiFi networks differ from
 // what this boot started with; those apply only after a reboot.
@@ -150,12 +198,26 @@ bool settingsValidateWifiSsid(const char* wifiSsid);
 bool settingsValidateWifiPassword(const char* wifiPassword);
 bool settingsValidateRgbOrder(const char* rgbOrder);
 bool settingsValidatePushButtonPin(uint8_t pin);
+bool settingsValidateMicPin(uint8_t pin);
+// Equal pins are a torn NVS write. Restore the stock pair so later patches can save.
+void settingsRepairMicPins(uint8_t& dataPin, uint8_t& pttPin);
+// False when either pin is outside the allowlist or both pins are the same.
+// `currentData` / `currentPtt` fill pins the patch leaves unset.
+const char* settingsMicPinPatchError(
+  const SettingsPatch& patch,
+  uint8_t currentData,
+  uint8_t currentPtt
+);
 bool settingsValidatePushButtonSound(const char* sound);
 // 2-20 dBm in 0.5 dBm steps.
 bool settingsValidateWifiTxPowerDbm(float dbm);
 // Quarter-dBm form of the same rule, for values read back from NVS.
 bool settingsValidateWifiTxPowerQdbm(uint32_t qdbm);
 uint8_t settingsWifiTxPowerDbmToQdbm(float dbm);
+bool settingsValidateLcd1602Boot(const char* boot);
+bool settingsValidateLcd1602Line(const char* line, size_t len);
+// C-string convenience. Length is bounded by SETTINGS_LCD1602_LINE_MAX_LEN + 1.
+bool settingsValidateLcd1602Line(const char* line);
 
 // True when applying the patch would leave two enabled extensions on the same GPIO.
 // Writes a plain conflict message when message/messageLen are set. Does not write NVS.
@@ -176,5 +238,6 @@ bool saveWifiNetworks(const WifiNetworkList& networks);
 bool saveActions(const ActionList& actions);
 
 // Clears the NVS namespace and restores the defaults, WiFi networks included,
-// but keeps the servo min/max, RGB LED byte order and OLED 180° rotation.
+// but keeps the servo min/max, face pose, RGB LED byte order and OLED 180°
+// rotation.
 bool factoryResetSettings();

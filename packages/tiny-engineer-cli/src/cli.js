@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { DEFAULT_URL, loadDotEnv } from "./config/env.js";
+import { loadDotEnv } from "./config/env.js";
+import { runExt } from "./commands/ext.js";
 import {
   runHealth,
   runPark,
@@ -15,9 +16,12 @@ import { runDaemon } from "./daemon/commands.js";
 import { runMonitor } from "./commands/monitor.js";
 import { runPort } from "./commands/port.js";
 import { runRules } from "./commands/rules.js";
+import { runRecord } from "./commands/record.js";
 import { runWatch } from "./commands/watch.js";
+import { rootHelp } from "./help/root.js";
 import { get as getIntegration, list as listIntegrations } from "./integrations/registry.js";
 import { validateAnimName, validatePlayAnimName } from "./robot/client.js";
+import { loadCueFile, withCueChunk } from "./robot/cues.js";
 import { formatRobotError, robotPlay, robotSetAnim } from "./robot/transport.js";
 import {
   parseAnimArgs,
@@ -37,75 +41,7 @@ const { version } = JSON.parse(
 );
 
 function printHelp() {
-  const integrations = listIntegrations().join(", ");
-  console.log(`Usage: tiny-engineer <command> [options]
-
-Unified CLI for the Tiny Engineer desk robot.
-
-Commands:
-  setup [ide...]          Project hooks + user config (URL/transport/token)
-  uninstall [ide...]      Remove Tiny Engineer hook entries (keeps other hooks)
-  doctor                  Check transport, URL/token, user config, hooks, health
-  hook <ide>              Read hook JSON from stdin, map to a pose, set anim
-  anim <name>             Set animation pose
-  play <clip.wav> [opts]  Stream WAV play (HTTP or serial credits)
-  settings [get|set]      Read or write settings
-  test <name>             Run hardware test (audio|bell|screen|movement|led)
-  servo <index> <angle>   Move one servo (degrees)
-  park                    Center servos and hold PWM (flash-safe)
-  health                  Fetch health JSON/summary
-  reset [--yes]           Factory-reset device (confirm or --yes)
-  monitor                 Print serial LOG frames (via the host daemon)
-  watch                   Print outbound events (WebSocket or serial Evt)
-  rules list|add|remove   Run a host program when the robot emits an event
-  port [--probe]          List serial ports and the auto-detect choice
-  daemon start|release|disable|status|restart|install|uninstall|stop
-                          Host session. release closes USB and stays up.
-                          release --yield refuses serial open for 180s.
-                          disable exits and refuses auto-start until start.
-                          stop is a deprecated alias of release.
-
-Options (most commands):
-  --url <base>            Robot base URL (default: TINY_ENGINEER_URL, else ${DEFAULT_URL})
-  --transport <http|serial>
-                          Host transport (flag > TINY_ENGINEER_TRANSPORT > http)
-  --port <path>           Serial port when transport is serial
-  -q, --quiet, --silent   Suppress success/info lines; errors still print
-  -h, --help              Show this help
-  -v, --version           Print version and exit
-
-Config / auth:
-  Connection prefs: user config env (~/.config/tiny-engineer/env; Windows %APPDATA%).
-  Load: flag > process env > project .env > user env > defaults.
-  If TINY_ENGINEER_TOKEN is set, HTTP sends Authorization: Bearer <token>
-  (not sent when URL came only from project .env and token from user/process —
-  request continues without Bearer; stderr warns).
-  Serial transport skips Bearer auth.
-  rules add <type> -- <program> [args...] stores an absolute program path.
-  A relative program path is resolved from the current directory.
-  The daemon does not search PATH. sh -c scripts see the login agent's PATH
-  (/usr/bin:/bin on macOS and Linux), so call programs by absolute path there too.
-  HTTP anim and hooks do not go through the daemon.
-
-Output:
-  Colors/icons when stdout/stderr is a TTY (disabled by NO_COLOR or TERM=dumb).
-  hook                    File touches on stderr; robot errors swallowed (exit 0).
-                          Antigravity always prints decision JSON on stdout.
-  anim / play             Friendly one-line success; exit 1 on errors.
-
-Integrations (hook <ide>):
-  ${integrations || "(none)"}
-
-Examples:
-  tiny-engineer setup cursor --yes
-  tiny-engineer setup cursor --yes --transport serial
-  tiny-engineer uninstall cursor --yes
-  tiny-engineer doctor
-  tiny-engineer anim ring
-  tiny-engineer settings get --transport serial
-  tiny-engineer reset --yes
-  echo '{"hook_event_name":"stop"}' | tiny-engineer hook cursor
-`);
+  console.log(rootHelp(listIntegrations().join(", ")));
 }
 
 /**
@@ -155,6 +91,14 @@ async function runHook(out, argv, quietGlobal) {
     // Fail-open: ignore result so an offline robot never stalls the agent.
     await robotSetAnim(anim, { url: opts.url, transport: opts.transport, port: opts.port });
   }
+
+  await integration.afterAnim?.({
+    anim,
+    input,
+    url: opts.url,
+    transport: opts.transport,
+    port: opts.port,
+  });
 
   const fileLines = integration.describeFiles?.(input, localOut.style) ?? [];
   for (const line of fileLines) {
@@ -247,10 +191,22 @@ async function runPlay(out, argv, quietGlobal) {
     return;
   }
 
+  // Voice cues: checked here, so a bad file stops before anything is sent.
+  let cues = null;
+  try {
+    cues = loadCueFile(/** @type {string} */ (opts.wavPath), { cuesPath: opts.cues, noCues: opts.noCues });
+    if (cues) wav = withCueChunk(wav, cues.text);
+  } catch (err) {
+    localOut.error(err instanceof Error ? err.message : String(err));
+    process.exitCode = 1;
+    return;
+  }
+
   const pose = opts.name ?? "talking";
   const result = await robotPlay({
     wav,
     wavPath: opts.wavPath,
+    cuesPath: cues?.path,
     name: opts.name,
     url: opts.url,
     transport: opts.transport,
@@ -261,9 +217,18 @@ async function runPlay(out, argv, quietGlobal) {
     process.exitCode = 1;
     return;
   }
+  // Over serial the daemon reads the cue file again: show what it sent.
+  const cueCount = result.cuesIgnored ? 0 : (result.cuesSent ?? cues?.count ?? 0);
+  const cueNote = cueCount > 0 ? `, ${cueCount} cue${cueCount === 1 ? "" : "s"}` : "";
   localOut.ok(
-    `played ${basename(/** @type {string} */ (opts.wavPath))} (${pose}) → ${localOut.style.dim(result.target ?? "robot")}`,
+    `played ${basename(/** @type {string} */ (opts.wavPath))} (${pose}${cueNote}) → ${localOut.style.dim(result.target ?? "robot")}`,
   );
+  // The clip played, so exit 0: a caller that retries on failure must not play it twice.
+  if (result.cuesIgnored) {
+    localOut.warn("the clip played without its cues: the running daemon is older than voice cues. Run `tiny-engineer daemon restart` before the next play");
+  } else if (cues && cueCount !== cues.count) {
+    localOut.warn(`the cue file changed before the daemon read it: ${cueCount} of ${cues.count} cues sent`);
+  }
   process.exitCode = 0;
 }
 
@@ -313,6 +278,9 @@ export async function run(argv) {
     case "settings":
       await runSettings(out, rest, global.quiet);
       return;
+    case "ext":
+      await runExt(out, rest, global.quiet);
+      return;
     case "test":
       await runTest(out, rest, global.quiet);
       return;
@@ -333,6 +301,9 @@ export async function run(argv) {
       return;
     case "watch":
       await runWatch(out, rest);
+      return;
+    case "record":
+      await runRecord(out, rest);
       return;
     case "rules":
       await runRules(out, rest);

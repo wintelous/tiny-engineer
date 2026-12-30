@@ -1,308 +1,21 @@
 /**
  * Print stage queue: parts.json, Shop servo lock, color lanes, checklist,
  * dual downloads, live STL thumbs (shared Three.js renderer).
+ * Preview, motion, and download-link helpers live in print-preview.js.
  */
-import * as THREE from "three";
-import { STLLoader } from "three/addons/loaders/STLLoader.js";
 import { read, loadChecked, saveChecked } from "./storage.js";
+import {
+  appendPrintDownloads,
+  bindPrintMotion,
+  createPreviewPool,
+  relFile,
+  siteRoot,
+} from "./print-preview.js";
 
 const SERVO_KEY = "tiny-engineer.shop.servo";
 const CHECKED_KEY = "tiny-engineer.print.checked";
 
 const el = (id) => document.getElementById(id);
-
-const hexColor = (hex, fallback = 0x888888) => {
-  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
-  return m ? parseInt(m[1], 16) : fallback;
-};
-
-/** Cap DPR so many thumbs stay cheap on 3× phones. */
-const PREVIEW_DPR_CAP = 2;
-/** Logical (CSS) edge of each square thumb bitmap. */
-const PREVIEW_CSS_SIZE = 288;
-
-const previewDpr = () =>
-  Math.min(window.devicePixelRatio || 1, PREVIEW_DPR_CAP);
-
-/** Shared WebGL → 2D canvas thumbs (one context, many views). */
-function createPreviewPool() {
-  const loader = new STLLoader();
-  const geomCache = new Map();
-  const views = new Map();
-  let renderer = null;
-  let webglOk = true;
-  let raf = 0;
-
-  const ensureRenderer = () => {
-    if (renderer || !webglOk) return renderer;
-    try {
-      renderer = new THREE.WebGLRenderer({
-        antialias: true,
-        alpha: true,
-        powerPreference: "low-power",
-      });
-      // Bitmaps already include DPR (see sizePreviewCanvas). Keep pixelRatio
-      // at 1 so setSize(w,h) matches the 2D thumb buffer 1:1 — otherwise
-      // drawImage crops to the top-left 1/dpr² of the scene on retina.
-      renderer.setPixelRatio(1);
-      renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.domElement.style.position = "fixed";
-      renderer.domElement.style.left = "-9999px";
-      renderer.domElement.style.top = "0";
-      renderer.domElement.style.pointerEvents = "none";
-      document.body.appendChild(renderer.domElement);
-    } catch {
-      webglOk = false;
-      renderer = null;
-    }
-    return renderer;
-  };
-
-  const sizePreviewCanvas = (canvas) => {
-    const dpr = previewDpr();
-    const px = Math.max(1, Math.round(PREVIEW_CSS_SIZE * dpr));
-    if (canvas.width !== px || canvas.height !== px) {
-      canvas.width = px;
-      canvas.height = px;
-    }
-  };
-
-  const loadGeometry = (url) => {
-    if (geomCache.has(url)) return geomCache.get(url);
-    const promise = new Promise((resolve, reject) => {
-      loader.load(
-        url,
-        (geom) => {
-          // Print STLs are Z-up (bed plane); Three.js cameras assume Y-up.
-          geom.rotateX(-Math.PI / 2);
-          geom.computeVertexNormals();
-          geom.center();
-          geom.computeBoundingSphere();
-          resolve(geom);
-        },
-        undefined,
-        reject,
-      );
-    });
-    geomCache.set(url, promise);
-    return promise;
-  };
-
-  const tick = (now) => {
-    raf = 0;
-    const r = ensureRenderer();
-    if (!r) return;
-    let any = false;
-    for (const view of views.values()) {
-      if (!view.active || !view.root || !view.ctx) continue;
-      any = true;
-      // Part + bed grid spin together.
-      view.root.rotation.y = now * 0.00045;
-      sizePreviewCanvas(view.canvas);
-      const w = view.canvas.width;
-      const h = view.canvas.height;
-      // pixelRatio is 1 → drawing buffer === w×h === thumb bitmap.
-      r.setSize(w, h, false);
-      r.setClearColor(0x161616, 1);
-      r.render(view.scene, view.camera);
-      view.ctx.clearRect(0, 0, w, h);
-      view.ctx.drawImage(r.domElement, 0, 0, w, h);
-    }
-    if (any) raf = requestAnimationFrame(tick);
-  };
-
-  const requestTick = () => {
-    if (!raf) raf = requestAnimationFrame(tick);
-  };
-
-  const showFallback = (host, swatch, label) => {
-    host.replaceChildren();
-    host.classList.add("is-fallback");
-    const sw = document.createElement("span");
-    sw.className = "print-preview-swatch";
-    sw.style.background = swatch || "#555";
-    sw.title = label || "";
-    host.appendChild(sw);
-  };
-
-  const isDarkSwatch = (color) => {
-    const hex = String(color || "").toLowerCase();
-    if (hex === "#262624" || hex === "262624") return true;
-    const n = hexColor(color, 0xffffff);
-    const r = (n >> 16) & 255;
-    const g = (n >> 8) & 255;
-    const b = n & 255;
-    return (r + g + b) / 3 < 70;
-  };
-
-  /**
-   * Shared printer-bed size (mm) for every thumb — largest stock part footprint
-   * is ~120×145 (Desk); 180 leaves margin and keeps scale comparable.
-   * Grid look matches assembly `GridHelper` (colors + dark stage).
-   */
-  const BED_SIZE = 180;
-  // 10 mm cells — denser than assembly's 20 mm so thumbs still read the mesh.
-  const BED_DIVISIONS = 18;
-
-  /** Same framing for every preview so the XY grid reads the same size. */
-  const fitCameraToBed = (camera, bedSize = BED_SIZE) => {
-    const center = new THREE.Vector3(0, bedSize * 0.12, 0);
-    const dist = bedSize * 1.55;
-    const dir = new THREE.Vector3(1.05, 0.72, 1.2).normalize();
-    camera.position.copy(center).addScaledVector(dir, dist);
-    camera.near = Math.max(dist / 200, 0.01);
-    camera.far = dist * 200;
-    camera.lookAt(center);
-    camera.updateProjectionMatrix();
-  };
-
-  /**
-   * Same GridHelper palette as assembly/stage.js on XZ (printer XY after STL rotate).
-   * Fixed world size for every preview.
-   */
-  const makeBedGrid = () => {
-    const grid = new THREE.GridHelper(
-      BED_SIZE,
-      BED_DIVISIONS,
-      0x34342e,
-      0x262622,
-    );
-    grid.position.y = 0;
-    return grid;
-  };
-
-  const disposeGrid = (grid) => {
-    if (!grid) return;
-    grid.geometry?.dispose();
-    const mats = Array.isArray(grid.material) ? grid.material : [grid.material];
-    for (const mat of mats) mat?.dispose();
-  };
-
-  const isCopperSwatch = (color) => {
-    const hex = String(color || "").toLowerCase();
-    return (
-      hex === "#c08a3e" ||
-      hex === "#d4a84b" ||
-      hex === "#dbb24a" ||
-      hex === "c08a3e" ||
-      hex === "d4a84b"
-    );
-  };
-
-  const displayColor = (color) => {
-    const hex = String(color || "").toLowerCase();
-    if (!hex || hex === "#7a7a72") return "#8a8a82"; // testers — mid grey on dark stage
-    if (isDarkSwatch(color)) return "#3a3a38"; // lift black parts off dark clear
-    // Vivid silk-gold on the dark stage (reads warmer than CAD copper).
-    if (isCopperSwatch(color)) return "#e0b84f";
-    return color;
-  };
-
-  const attach = (host, { url, color, label }) => {
-    if (!host) return () => {};
-    if (!ensureRenderer()) {
-      showFallback(host, color, label);
-      return () => {};
-    }
-
-    const dark = isDarkSwatch(color);
-    const canvas = document.createElement("canvas");
-    canvas.className = "print-preview-canvas";
-    sizePreviewCanvas(canvas);
-    canvas.setAttribute("aria-hidden", "true");
-    host.replaceChildren(canvas);
-    host.classList.remove("is-fallback");
-    host.classList.toggle("is-dark-part", dark);
-
-    const scene = new THREE.Scene();
-    // Match assembly stage: dark clear + GridHelper bed.
-    scene.background = new THREE.Color(0x161616);
-    const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 5000);
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x3a3a34, 1.4));
-    const key = new THREE.DirectionalLight(0xfff4e6, 1.6);
-    key.position.set(2.4, 3.4, 4.2);
-    const fill = new THREE.DirectionalLight(0xdfe8ff, 0.7);
-    fill.position.set(-2.8, 1.4, -1.6);
-    const rim = new THREE.DirectionalLight(0xffffff, 0.35);
-    rim.position.set(-1.4, 2.6, -3.2);
-    scene.add(key, fill, rim);
-
-    const view = {
-      host,
-      canvas,
-      ctx: canvas.getContext("2d"),
-      scene,
-      camera,
-      root: null,
-      mesh: null,
-      grid: null,
-      active: false,
-      color,
-      label,
-      url,
-    };
-    views.set(host, view);
-
-    const setActive = (on) => {
-      view.active = on;
-      if (on) requestTick();
-    };
-
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) setActive(entry.isIntersecting);
-      },
-      { rootMargin: "80px", threshold: 0.05 },
-    );
-    io.observe(host);
-
-    loadGeometry(url)
-      .then((geom) => {
-        if (!views.has(host)) return;
-        const copper = isCopperSwatch(color);
-        const mat = new THREE.MeshStandardMaterial({
-          color: hexColor(displayColor(color)),
-          metalness: copper ? 0.55 : dark ? 0.08 : 0.1,
-          roughness: copper ? 0.32 : dark ? 0.62 : 0.55,
-        });
-        const mesh = new THREE.Mesh(geom.clone(), mat);
-        // geom.center() → lift so the part sits on the shared bed (y = 0).
-        const box = new THREE.Box3().setFromObject(mesh);
-        mesh.position.y = -box.min.y;
-
-        const grid = makeBedGrid();
-        const root = new THREE.Group();
-        root.add(grid);
-        root.add(mesh);
-        scene.add(root);
-
-        fitCameraToBed(camera);
-        view.root = root;
-        view.mesh = mesh;
-        view.grid = grid;
-        requestTick();
-      })
-      .catch(() => {
-        if (!views.has(host)) return;
-        showFallback(host, color, label);
-        io.disconnect();
-        views.delete(host);
-      });
-
-    return () => {
-      io.disconnect();
-      if (view.mesh) {
-        view.mesh.geometry.dispose();
-        view.mesh.material.dispose();
-      }
-      disposeGrid(view.grid);
-      if (view.root) scene.remove(view.root);
-      views.delete(host);
-    };
-  };
-
-  return { attach, webglAvailable: () => webglOk && !!ensureRenderer() };
-}
 
 function resolveServo(data) {
   const fromJson = data.servoStorageKey || SERVO_KEY;
@@ -328,13 +41,7 @@ function allCheckIds(data) {
   ];
 }
 
-/** Relative href under current print dir. */
-function relFile(filesBase, name) {
-  const base = filesBase.endsWith("/") ? filesBase : `${filesBase}/`;
-  return base + name;
-}
-
-function makeTile(item, { filesBase, swatch, checked, onToggle, previews }) {
+function makeTile(item, { filesBase, servoId, swatch, checked, onToggle, previews }) {
   const li = document.createElement("li");
   li.className =
     "shop-item print-item" + (checked.has(item.id) ? " is-done" : "");
@@ -351,6 +58,32 @@ function makeTile(item, { filesBase, swatch, checked, onToggle, previews }) {
   preview.className = "print-preview";
   preview.dataset.preview = item.id;
   media.appendChild(preview);
+
+  const customise =
+    item.id === "AiEmblem"
+      ? {
+          href: "../../customise/emblem/",
+          label: "Customizable emblem. Open the emblem editor.",
+        }
+      : item.id === "Hat"
+        ? {
+            href: "../../customise/magnetic-hats/",
+            label: "Customizable hat. Open magnetic hats.",
+          }
+        : null;
+  if (customise) {
+    const badge = document.createElement("a");
+    badge.className = "print-item-badge mono";
+    badge.href = customise.href;
+    badge.append("Customizable");
+    const arrow = document.createElement("span");
+    arrow.className = "print-item-badge-arrow";
+    arrow.setAttribute("aria-hidden", "true");
+    arrow.textContent = "›";
+    badge.appendChild(arrow);
+    badge.setAttribute("aria-label", customise.label);
+    media.appendChild(badge);
+  }
 
   const checkId = `print-check-${item.id}`;
   const input = document.createElement("input");
@@ -410,30 +143,13 @@ function makeTile(item, { filesBase, swatch, checked, onToggle, previews }) {
 
   const actions = document.createElement("div");
   actions.className = "shop-item-actions print-item-actions";
-  for (const fmt of ["3mf", "stl"]) {
-    const name = item.files?.[fmt];
-    if (!name) continue;
-    const a = document.createElement("a");
-    // Same size; 3MF primary green, STL secondary via print-dl--stl.
-    a.className =
-      fmt === "3mf"
-        ? "shop-item-buy print-dl"
-        : "shop-item-buy print-dl print-dl--stl";
-    a.href = relFile(filesBase, name);
-    a.download = name;
-    a.title = `Download ${name}`;
-    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    icon.setAttribute("class", "icon");
-    icon.setAttribute("aria-hidden", "true");
-    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-    use.setAttribute("href", "../media/icons.svg#i-download");
-    icon.appendChild(use);
-    const span = document.createElement("span");
-    span.textContent = fmt.toUpperCase();
-    a.appendChild(icon);
-    a.appendChild(span);
-    actions.appendChild(a);
-  }
+  appendPrintDownloads(actions, {
+    files: item.files,
+    filesBase,
+    partId: item.id,
+    servoId,
+    iconHref: `${siteRoot()}media/icons.svg#i-download`,
+  });
   body.appendChild(actions);
 
   li.appendChild(media);
@@ -613,6 +329,7 @@ async function main() {
   const filesBase = servo.filesBase;
   const checked = loadChecked(checkedKey);
   const previews = createPreviewPool();
+  bindPrintMotion(previews, el("print-motion"));
 
   const variant = el("print-variant");
   const labelEl = el("print-variant-label");
@@ -650,6 +367,7 @@ async function main() {
       testerList.appendChild(
         makeTile(t, {
           filesBase,
+          servoId,
           swatch: "#7a7a72",
           checked,
           onToggle,
@@ -713,6 +431,7 @@ async function main() {
         ul.appendChild(
           makeTile(p, {
             filesBase,
+            servoId,
             swatch: g.swatch,
             checked,
             onToggle,

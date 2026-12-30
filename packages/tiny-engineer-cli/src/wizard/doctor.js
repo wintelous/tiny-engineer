@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 import {
@@ -10,23 +11,13 @@ import {
   resolveTransport,
 } from "../config/env.js";
 import { userEnvPath } from "../config/paths.js";
+import { doctorHelp } from "../help/doctor.js";
+import { userCodexHooksPath } from "../integrations/codex/install.js";
+import { configHasOurHookCommand } from "../integrations/hook-command.js";
 import { all as allIntegrations } from "../integrations/registry.js";
 import { robotHealth } from "../robot/transport.js";
 import { parseCommonArgs } from "../util/args.js";
 import { readJsonFile } from "./merge.js";
-
-/**
- * @param {unknown} value
- * @returns {string}
- */
-function collectCommands(value) {
-  if (typeof value === "string") return value;
-  if (Array.isArray(value)) return value.map(collectCommands).join("\n");
-  if (value && typeof value === "object") {
-    return Object.values(value).map(collectCommands).join("\n");
-  }
-  return "";
-}
 
 /**
  * @param {string} projectRoot
@@ -35,10 +26,18 @@ function collectCommands(value) {
  * @returns {boolean}
  */
 export function configHasHook(projectRoot, ideId, relativePath) {
-  const data = readJsonFile(join(projectRoot, relativePath));
+  return configHasHookAt(join(projectRoot, relativePath), ideId);
+}
+
+/**
+ * @param {string} absPath
+ * @param {string} ideId
+ * @returns {boolean}
+ */
+export function configHasHookAt(absPath, ideId) {
+  const data = readJsonFile(absPath);
   if (!data) return false;
-  const blob = collectCommands(data);
-  return blob.includes(`hook ${ideId}`) || blob.includes(`tiny-engineer-${ideId === "claude-code" ? "claude-code" : ideId === "cursor" ? "cursor" : "antigravity"}`);
+  return configHasOurHookCommand(data, ideId);
 }
 
 /**
@@ -66,9 +65,9 @@ export function reportProjectOverrides(out, projectRoot) {
 /**
  * @param {import("../util/output.js").Output} out
  * @param {string[]} argv
- * @param {{ projectRoot?: string }} [opts]
+ * @param {{ projectRoot?: string, home?: string }} [opts]
  */
-export async function runDoctor(out, argv, { projectRoot = process.cwd() } = {}) {
+export async function runDoctor(out, argv, { projectRoot = process.cwd(), home = homedir() } = {}) {
   const args = parseCommonArgs(argv);
   if (args.error) {
     out.error(args.error);
@@ -76,10 +75,7 @@ export async function runDoctor(out, argv, { projectRoot = process.cwd() } = {})
     return;
   }
   if (args.help) {
-    console.log(`Usage: tiny-engineer doctor [--transport http|serial] [--url] [--port]
-
-Report robot transport/URL/token, user config path, project overrides, IDE hooks, and health.
-`);
+    console.log(doctorHelp());
     return;
   }
   if (args.rest.length > 0) {
@@ -117,6 +113,22 @@ Report robot transport/URL/token, user config path, project overrides, IDE hooks
     const mark = wired ? "hooks ok" : detected ? "detected, hooks missing" : "not detected";
     out.info(`${integration.id}: ${mark}${rel ? ` (${rel})` : ""}`);
   }
+
+  const userHooksPath = join(home, ".cursor", "hooks.json");
+  const userWired = configHasHook(home, "cursor", ".cursor/hooks.json");
+  out.info(`cursor user: ${userWired ? "hooks ok" : "hooks absent"} (${userHooksPath})`);
+
+  const claudeUserHooksPath = join(home, ".claude", "settings.json");
+  const claudeUserWired = configHasHook(home, "claude-code", ".claude/settings.json");
+  out.info(
+    `claude-code user: ${claudeUserWired ? "hooks ok" : "hooks absent"} (${claudeUserHooksPath})`,
+  );
+
+  const codexUserHooksPath = userCodexHooksPath({ home });
+  const codexUserWired = configHasHookAt(codexUserHooksPath, "codex");
+  out.info(
+    `codex user: ${codexUserWired ? "hooks ok" : "hooks absent"} (${codexUserHooksPath})`,
+  );
 
   try {
     readFileSync(join(projectRoot, ".env"), "utf8");

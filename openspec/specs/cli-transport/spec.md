@@ -149,3 +149,40 @@ After a successful serial `play` open, if streaming fails before normal completi
 #### Scenario: Credit or stream error still sends play_end
 - **WHEN** serial play streaming fails (for example stream Error frame or credit wait timeout) after `play` has opened
 - **THEN** the CLI attempts `play_end` for that stream and the host daemon still holds the serial port
+
+### Requirement: Port probe uses the host daemon
+`tiny-engineer port --probe` MUST perform sync attempts through the host daemon defined by `cli-host-daemon`. The short-lived `port` process MUST NOT open the serial device for probe. Listing and scoring host ports (`SerialPort.list` and score rules) MAY stay in the CLI process because they do not take exclusive ownership of the device. Probe MUST use the same candidate order as today (explicit env port alone when set; otherwise cached port then other positive-score autodetect paths). Probe MUST NOT write the serial port cache. Disable and yield MUST refuse probe the same way they refuse other serial robot entry points (error names the disable or yield; no daemon start while those are active). Auto-start MUST apply when neither disable nor yield is active and the daemon is not running.
+
+#### Scenario: Probe while daemon holds the port
+- **WHEN** the host daemon already has a serial session open and the user runs `port --probe`
+- **THEN** the CLI does not open the tty itself, the daemon syncs that open path, and the command does not fail solely because the port is busy with the daemon
+
+#### Scenario: Probe does not write the cache
+- **WHEN** `port --probe` finds a candidate that syncs successfully
+- **THEN** the serial port cache file is left unchanged by that probe
+
+#### Scenario: Probe honors yield
+- **WHEN** a yield is active and the user runs `port --probe`
+- **THEN** the command fails, names the yield, and does not start a daemon or open the serial device in the CLI process
+
+### Requirement: CLI ext command for registered extensions
+The CLI MUST provide an `ext <id> …` command family that targets extension APIs over the selected transport (`http` or `serial`). For id `lcd1602`, the CLI MUST support text get, text set (partial lines/align), text clear, brightness get, and brightness set. Unknown `<id>` values that the CLI does not know how to map MUST fail locally with a clear error without contacting the robot.
+
+#### Scenario: LCD text over HTTP
+- **WHEN** the user runs `tiny-engineer ext lcd1602 text set` with line arguments and transport `http`
+- **THEN** the CLI issues `POST /extensions/lcd1602/text` and prints or confirms the resulting state
+
+#### Scenario: LCD brightness over serial
+- **WHEN** the user runs `tiny-engineer ext lcd1602 brightness set 20` with transport `serial`
+- **THEN** the CLI sends serial `ext` for brightness and does not fall back to HTTP
+
+#### Scenario: Unknown extension id
+- **WHEN** the user runs `tiny-engineer ext nope text get`
+- **THEN** the CLI exits non-zero with an unknown-extension style error and does not open a robot session solely for that id
+
+### Requirement: Ext uses the same transport resolution as other robot commands
+`ext` MUST honor the existing transport resolution order (flag → env/config → default `http`) and the same URL/port/token rules as other day-to-day robot commands.
+
+#### Scenario: Serial transport flag
+- **WHEN** the user passes `--transport serial` to an `ext lcd1602` command
+- **THEN** the CLI uses serial and does not fall back to HTTP on failure

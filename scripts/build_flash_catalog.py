@@ -2,8 +2,8 @@
 """Build same-origin flash catalog for GitHub Pages (avoids Release-asset CORS).
 
 Writes:
-  web/flash/releases.json
-  web/flash/firmware/<tag>/*.bin
+  web/build/flash/releases.json
+  web/build/flash/firmware/<tag>/*.bin
 
 Run from repo root. Used by .github/workflows/pages.yml.
 """
@@ -11,6 +11,7 @@ Run from repo root. Used by .github/workflows/pages.yml.
 from __future__ import annotations
 
 import json
+import os
 import re
 import ssl
 import sys
@@ -23,20 +24,28 @@ REPO = "tiny-engineer"
 API = f"https://api.github.com/repos/{OWNER}/{REPO}/releases?per_page=30"
 UA = "tiny-engineer-pages-catalog"
 ROOT = Path(__file__).resolve().parents[1]
-OUT_DIR = ROOT / "web" / "flash"
+OUT_DIR = ROOT / "web" / "build" / "flash"
 FIRMWARE_DIR = OUT_DIR / "firmware"
 RELEASES_JSON = OUT_DIR / "releases.json"
 TAG_RE = re.compile(r"^v\d+")
 
 
+def api_headers(url: str) -> dict[str, str]:
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": UA,
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    # Anonymous api.github.com calls share a small per-IP quota. Actions runners
+    # hit 403 rate limit exceeded. GITHUB_TOKEN (contents: read) lifts that.
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or ""
+    if token and url.startswith("https://api.github.com/"):
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
 def api_get(url: str) -> bytes:
-    req = urllib.request.Request(
-        url,
-        headers={
-            "Accept": "application/vnd.github+json",
-            "User-Agent": UA,
-        },
-    )
+    req = urllib.request.Request(url, headers=api_headers(url))
     with urllib.request.urlopen(req, context=ssl.create_default_context()) as res:
         return res.read()
 

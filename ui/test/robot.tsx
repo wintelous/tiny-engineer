@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import type { Settings, WifiNetwork } from "../src/api/types";
 import { App } from "../src/App";
+import { IS_SUPERMINI } from "../src/lib/board";
 
 const DEFAULT_SETTINGS: Settings = {
   ok: true,
@@ -14,6 +15,15 @@ const DEFAULT_SETTINGS: Settings = {
   serial_log: false,
   push_button: false,
   push_button_pin: 20,
+  mic: false,
+  mic_data_pin: IS_SUPERMINI ? 20 : 6,
+  mic_ptt_pin: IS_SUPERMINI ? 21 : 7,
+  lcd1602: false,
+  lcd1602_backlight_sleep: true,
+  lcd1602_welcome_hello: false,
+  lcd1602_boot: "none",
+  lcd1602_line1: "",
+  lcd1602_line2: "",
   loading: "progress",
   eyes_style: "classic",
   access_token_set: false,
@@ -25,6 +35,7 @@ const DEFAULT_SETTINGS: Settings = {
   rgb_order: "GRB",
   oled_rotate_180: false,
   wifi_tx_power: 20,
+  face_pose: [],
 };
 
 export interface RecordedRequest {

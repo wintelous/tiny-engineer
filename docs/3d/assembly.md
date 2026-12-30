@@ -4,7 +4,7 @@ How to join the printed parts and seat the five micro servos. Use **M2 screws** 
 
 Follow [getting-started.md](../getting-started.md) for overall build order; this file is the mechanical procedure. Start here **after** connecting and flashing.
 
-See the stock SG90 robot assembled in 3D: [assembly viewer](https://jamro.github.io/tiny-engineer/assembly/).
+See the stock SG90 robot assembled in 3D: [assembly viewer](https://tinyengineer.dev/build/assembly/).
 
 Screw lengths called out below (M2×4 / ×8 / ×16) match the reference list. If you substitute nearby lengths, **test-fit** first. Totals: [3d_models/README.md → Screws](../../3d_models/README.md#screws). Buyer cart: [shopping.md](../shopping.md).
 
@@ -266,7 +266,7 @@ The robot is built. What remains is servo calibration, Wi-Fi, and a quick check 
   4. Play the welcome clip through the speaker.
   5. Hostname and home Wi-Fi (**2.4 GHz** only), or USB-only. OLED shows join-AP steps.
 4. When the wizard is finished, **disconnect power**, then power on again.
-5. The robot should join your home network and expose the **REST API**. Prove it — [getting-started §7](../getting-started.md#7-prove-it), [api.md](../api.md).
+5. The robot should join your home network and expose the **REST API**. Prove it — [getting-started §7](../getting-started.md#7-prove-it), [api/rest.md](../api/rest.md).
 
 Wi-Fi is not editable from the normal Config page later — factory reset to change it.
 

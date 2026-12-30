@@ -14,7 +14,7 @@ import { useAccessToken } from "./useAccessToken";
 import { useWifiNetworks } from "./useWifiNetworks";
 import { WifiNetworksSection } from "./WifiNetworksSection";
 
-const EYES_STYLES = ["classic", "kaomoji", "cover", "dots"];
+const EYES_STYLES = ["classic", "kaomoji", "cover", "dots", "kawaii", "evil"];
 
 // Common steps of the radio's 2–20 dBm cap, strongest first. The saved value
 // joins the list when it is a step in between (any 0.5 dBm step is valid).
@@ -182,7 +182,9 @@ export function ConfigForm({ settings }: { settings: Settings }) {
             value={draft.continuousTimeout}
             onInput={(event) => set({ continuousTimeout: event.currentTarget.value })}
           />
-          <p className="hint">Max time for typing / reading / thinking / talking</p>
+          <p className="hint">
+            Max time for typing / reading / thinking / talking / listening / waiting
+          </p>
         </div>
       </ConfigSection>
       <ConfigSection title="Audio" apply="now">
@@ -233,7 +235,8 @@ export function ConfigForm({ settings }: { settings: Settings }) {
             Classic is the default procedural eyes. Kaomoji maps each animation to a face from the
             expression library. Cover fills each half of the screen for a mask with eye holes;
             animations change height with black margins. Dots draws a 12x12 circle per eye; size and
-            position follow the same poses as classic. Add new styles in firmware under{" "}
+            position follow the same poses as classic. Evil draws solid white scowling silhouettes
+            that stay menacing for every animation. Add new styles in firmware under{" "}
             <code>display/eyes/styles/</code>.
           </p>
         </div>

@@ -86,13 +86,13 @@ Failure table and expected boot sequence: [testing.md](../hardware/testing.md).
 
 Once on Wi-Fi, the robot exposes **integration-test-style endpoints**:
 
-- `/health` — alive, CPU temp
+- `/health` — alive, CPU temp, I2C fault and recovery counts
 - `/test/servo` — single joint
 - Web UI — hardware tests without memorizing curl
 
 > **If you've written backend code…** `/test/*` is a manual test harness you hit before E2E. Use it before calling the robot from Cursor hooks.
 
-API shapes: [api.md](../api.md). Agent integration comes **after** hardware works: [integration.md](../integration.md).
+API shapes: [api/rest.md](../api/rest.md). Agent integration comes **after** hardware works: [integration.md](../integration.md).
 
 ---
 

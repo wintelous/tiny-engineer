@@ -15,7 +15,9 @@ enum class AnimationId {
   Wakeup,
   Sleep,
   Dead,
-  Talking
+  Talking,
+  Listening,
+  Waiting
 };
 
 void setAnimation(AnimationId id);

@@ -37,7 +37,8 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-pio-
       - name: Install PlatformIO
-        run: pip install -U platformio
+        run: |
+          pip install -U --only-binary :all: platformio
       - name: Audio pack tests
         run: python3 scripts/test_audio_pack.py
       - name: WAV playback task tests
@@ -81,10 +82,32 @@ jobs:
           cache-dependency-path: |
             ui/package-lock.json
             packages/tiny-engineer-cli/package-lock.json
+            scripts/docs/package-lock.json
       - name: Check OLED expression assets
         run: |
           node scripts/expressions/generate.js --check
           node scripts/expressions/test-assets.js
+      - name: Check integration map copies
+        run: node scripts/integrations/sync-maps.js --check
+      - name: Check API docs (REST, WebSocket, serial, CLI)
+        run: |
+          npm ci --prefix scripts/docs
+          node --test scripts/docs/cli-doc.test.js scripts/docs/rest-doc.test.js
+          node scripts/docs/render-api.js --check
+      - name: Check community builds
+        run: node scripts/web/check-community-builds.js
+      - name: Check shop cart
+        run: node scripts/web/check-shop-cart.js
+      - name: Check photo gallery
+        run: node scripts/web/check-gallery.js
+      - name: Check sitemap
+        run: node scripts/web/check-sitemap.js
+      - name: Check social meta
+        run: node scripts/web/check-social-meta.js
+      - name: Check FAQ schema
+        run: node scripts/web/check-faq-schema.js
+      - name: Check site footer
+        run: node scripts/web/check-site-footer.js
       - name: Lint and test web UI
         run: |
           npm ci --prefix ui

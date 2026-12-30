@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <meta name="robots" content="noindex">
   <title>PCBA test · Tiny Engineer</title>
   <link rel="preconnect" href="https://fonts.bunny.net">
@@ -10,13 +11,14 @@
   <link rel="stylesheet" href="../css/tokens.css">
   <link rel="stylesheet" href="../css/base.css">
   <link rel="stylesheet" href="pcba.css">
+  <script src="../js/umami-consent.js"></script>
 </head>
 <body class="page-pcba">
   <div class="wrap">
     <header class="site-header">
       <a class="brand" href="../">
-        <span class="brand-mark" aria-hidden="true"></span>
-        Tiny Engineer
+        <span class="brand-logo" aria-hidden="true"></span>
+        <span class="brand-name">Tiny Engineer</span>
       </a>
     </header>
     <main class="pcba-main">
@@ -55,6 +57,18 @@
         <p><a href="https://github.com/jamro/tiny-engineer/blob/main/docs/hardware/pcba-test.md">How to run the script</a></p>
       </div>
     </main>
+    <footer class="site-footer" data-page="pcba" data-root="../">
+      <p class="footer-tagline">Built because software engineers apparently needed another coworker.</p>
+      <div class="footer-bar">
+        <ul class="footer-licenses">
+          <li><span>Software</span><a href="https://github.com/jamro/tiny-engineer/blob/main/LICENSE">MIT</a></li>
+          <li><span>Hardware</span><a href="https://github.com/jamro/tiny-engineer/blob/main/LICENSING.md">CERN-OHL-S-2.0</a></li>
+          <li>Name and logo reserved</li>
+        </ul>
+        <a class="footer-privacy" href="../privacy/">Privacy</a>
+      </div>
+    </footer>
+    <script src="../js/site-footer.js"></script>
   </div>
   <script type="module" src="../js/pcba-test.mjs"></script>
 </body>

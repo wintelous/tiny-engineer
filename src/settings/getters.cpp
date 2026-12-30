@@ -39,6 +39,42 @@ uint8_t settingsPushButtonPin() {
   return g_settings.pushButtonPin;
 }
 
+bool settingsMic() {
+  return g_settings.mic;
+}
+
+uint8_t settingsMicDataPin() {
+  return g_settings.micDataPin;
+}
+
+uint8_t settingsMicPttPin() {
+  return g_settings.micPttPin;
+}
+
+bool settingsLcd1602() {
+  return g_settings.lcd1602;
+}
+
+bool settingsLcd1602BacklightSleep() {
+  return g_settings.lcd1602BacklightSleep;
+}
+
+bool settingsLcd1602WelcomeHello() {
+  return g_settings.lcd1602WelcomeHello;
+}
+
+const char* settingsLcd1602Boot() {
+  return g_settings.lcd1602Boot;
+}
+
+const char* settingsLcd1602Line1() {
+  return g_settings.lcd1602Line1;
+}
+
+const char* settingsLcd1602Line2() {
+  return g_settings.lcd1602Line2;
+}
+
 uint32_t settingsContinuousTimeoutMin() {
   return g_settings.continuousTimeoutMin;
 }
@@ -105,4 +141,8 @@ bool settingsOledRotate180() {
 
 uint8_t settingsWifiTxPowerQdbm() {
   return g_settings.wifiTxPowerQdbm;
+}
+
+const FacePose& settingsFacePose() {
+  return g_settings.facePose;
 }

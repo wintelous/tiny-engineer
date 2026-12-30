@@ -4,7 +4,7 @@
 
 ![Tiny Engineer demo](docs/tiny-engineer-preview.gif)
 
-**[Watch the demo](https://youtu.be/RX_QRxdXMjg)** · [Build your own](#build-your-own) · [Community builds](#community-builds) · [How it works](#how-it-works)
+**[Watch the demo](https://youtu.be/RX_QRxdXMjg)** · [Build your own](#build-your-own) · [Mods and accessories](#mods-and-accessories) · [Community builds](#community-builds) · [How it works](#how-it-works)
 
 A small robot on your desk. It moves, changes its face, and rings a bell as your coding AI agent works.
 
@@ -15,45 +15,48 @@ A small robot on your desk. It moves, changes its face, and rings a bell as your
 | Thinks or waits | Looks up |
 | Finishes the task | Rings the bell |
 
-Open source. Print the body, plug the ESP32, servos, OLED, and speaker into the [main control board](docs/hardware/main-control-board.md), flash it, and it joins your Wi-Fi.
+Open source. Print the body, plug the ESP32, servos, OLED, and speaker into the main control board, flash it, and it joins your Wi-Fi.
 
-**Works with** Claude Code · Cursor · Antigravity — via [`npx -y tiny-engineer setup`](docs/integration.md) — or Codex, Windsurf, and any script that can POST ([integration guide](docs/integration.md) · [HTTP API](docs/api.md)), including speech through [`POST /play`](docs/api.md#post-play).
+**Works with** Claude Code · Cursor · Codex · Antigravity — via [`npx -y tiny-engineer setup`](docs/integration.md) — or Windsurf and any script that can POST ([integration guide](docs/integration.md) · [HTTP API](docs/api.md)), including speech with timed gestures through [`POST /play`](docs/api/rest.md#post-play) ([voice cues](docs/api/rest.md#voice-cues)).
+
+For the [ESP32-C3 SuperMini build](docs/hardware/supermini.md), run `pio run -e supermini`. The control panel includes a local API reference at `/api`, [single-joint calibration](docs/api/rest.md#post-servocalibrate), [range saving](docs/api/rest.md#put-settingsservo), Wi-Fi power adjustment, and a Show IP action.
 
 ## Build your own
 
-| | |
-| --- | --- |
-| **Parts (electronics + 5× SG90 Servos)** | [shopping list](docs/shopping.md): [main control board](docs/hardware/order-main-control-board.md) plus ESP32, servos, OLED, and speaker |
-| **Also needed** | 3D printer + filament, or [order prints](docs/3d/order-parts.md); M2 screws; **5 V / ≥2 A** USB supply |
-| **Tools** | Plug in the ESP32, servos, OLED, and speaker on the [main control board](docs/hardware/main-control-board.md). Want to add extra modules? [advanced wiring](docs/hardware/wiring.md) |
-| **Difficulty** | **Medium** - fair first hardware project for a software engineer, not a one-LED kit. Optional primer: [From Code to Circuits](docs/hardware-for-software-engineers/README.md) |
+The whole build is a short guided path: buy the assembled board and the plug-in modules, print the body or order the prints, flash the firmware from Chrome or Edge over USB, then follow a 3D step-through that slides each part into place. Parts push into labeled sockets. No soldering. A phone wizard joins your Wi-Fi when the body is together.
 
-[![Main control board](docs/pcb_banner.jpg)](https://github.com/jamro/tiny-engineer/discussions/50)
+[![Shop, browser flash, and step-by-step 3D assembly](docs/interactive_assembly.jpg)](https://tinyengineer.dev/build)
 
-The default build uses the open-source main control board. Order it from any fab ([how to order](docs/hardware/order-main-control-board.md) · [KiCad](hardware/boards/main-control-board/)). 
+**[Start the build guide at tinyengineer.dev →](https://tinyengineer.dev/build)**
 
-If a ~$15–20 assembled board like this would be useful to you, [Vote here 👍 →](https://github.com/jamro/tiny-engineer/discussions/50) → I’m using the interest to decide whether it’s worth developing further.
+[Shop](https://tinyengineer.dev/build/shop/) · [Print](https://tinyengineer.dev/build/print/) · [Flash](https://tinyengineer.dev/build/flash/) · [Assembly](https://tinyengineer.dev/build/assembly/) · [Setup](https://tinyengineer.dev/build/setup/)
 
-**Print → Connect → Flash → Assemble** - step-by-step: **[Getting started](docs/getting-started.md)**.
+### No 3D printer?
+
+A sold kit of the 3D-printed parts is only an idea so far. If enough people want one, the next step is finding a partner who can print and sell the set. Electronics stay a separate purchase.
+
+Leave a 👍 on the discussion if you would get a whole set of parts printed and shipped to you.
+
+**[Interested? Leave a 👍 here →](https://github.com/jamro/tiny-engineer/discussions/133)**
+
+## Mods and accessories
+
+[![Push button and LCD cabinet beside Tiny Engineer](docs/mods_preview.jpg)](https://tinyengineer.dev/customise)
+
+Two extras you keep in reach while an agent is working.
+
+- **[Push button](mods/bell_button/README.md)** — a fully configurable shortcut on the desk. One press opens Music, a double-click opens Cursor, a hold starts Claude Code, or you point each gesture at any other app or script.
+- **[LCD cabinet](mods/lcd_cabinet/README.md)** — keeps the plan budget left in view on the desk. After each agent turn the number updates, so you always know how much is left before the next prompt. The screen is customisable and can display whatever you want.
+
+**[All customisations at tinyengineer.dev →](https://tinyengineer.dev/customise)**
 
 ## Community builds
 
-![Built Tiny Engineer](docs/tiny-engineer-preview.jpg)
+![Built Tiny Engineer](docs/tiny-engineer-community.jpg)
 
 Finished builds, mods, and desk setups live in **[Show and tell](https://github.com/jamro/tiny-engineer/discussions/categories/show-and-tell)** on GitHub Discussions - browse what others made and post photos of yours.
 
 **Built one? [Share in Show and tell →](https://github.com/jamro/tiny-engineer/discussions/categories/show-and-tell)**
-
-## Roadmap
-
-What we are building toward:
-
-- **More agent integrations** - one-command hooks for more IDEs and CLIs
-- **Simplified build process** - easier assembly and setup for quicker builds
-- **New characters / bodies** - alternate shells and mods
-- **Multi-agent desk** - more than one tiny teammate
-
-**[Star Tiny Engineer](https://github.com/jamro/tiny-engineer)** to follow the build.
 
 ## How it works
 
@@ -63,23 +66,10 @@ Your agent (or a hook script) sends poses over **Wi‑Fi HTTP** or **USB serial*
 
 **Clients**
 
-- **Default** — [`npx -y tiny-engineer`](https://www.npmjs.com/package/tiny-engineer) (`setup` / `hook`) for Cursor, Claude Code, Antigravity (HTTP or `--transport serial`)
-- **Advanced** — `POST /anim` ([HTTP API](docs/api.md)) or framed USB serial ([serial.md](docs/serial.md))
+- **Default** — [`npx -y tiny-engineer`](https://www.npmjs.com/package/tiny-engineer) (`setup` / `hook`) for Claude Code, Cursor, Codex, Antigravity (HTTP or `--transport serial`)
+- **Advanced** — `POST /anim` ([HTTP API](docs/api/rest.md)) or framed USB serial ([serial.md](docs/serial.md))
 
 Details: [Integrations](docs/integration.md) · [HTTP API](docs/api.md) · [USB serial](docs/serial.md) · [Cursor hooks](docs/hooks.md)
-
-## Documentation
-
-| You want to… | Start here |
-| --- | --- |
-| Build the robot | [Getting started](docs/getting-started.md) |
-| Buy parts | [Shopping list](docs/shopping.md) |
-| Flash the board | **[Web flash](https://jamro.github.io/tiny-engineer/flash/)** · [Flash](docs/flash.md) |
-| Assemble the prints | [Assembly](docs/3d/assembly.md) |
-| Print the parts | [3D models](3d_models/README.md) |
-| Hook up an agent | [Integrations](docs/integration.md) |
-| Call the HTTP API | [API](docs/api.md) |
-| Anything else | [Docs index](docs/README.md) |
 
 Print it, connect it, change the CAD, or hook up another agent. Issues and PRs welcome - especially new integrations. [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 

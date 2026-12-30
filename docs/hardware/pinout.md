@@ -48,7 +48,7 @@ Power pads (not GPIO): **5V**, **GND**, **3V3**.
 | RGB green | **GPIO7** | `RGB_GREEN_PIN` | 330 Ω → green anode |
 | RGB blue | **GPIO10** | `RGB_BLUE_PIN` | 330 Ω → blue anode |
 
-GPIO6 and GPIO7 are then not available as `push_button_pin`. GPIO8 drives the SuperMini's own blue LED and stays unused.
+GPIO6 and GPIO7 are reserved for the LED. The optional microphone defaults to GPIO20 for data and GPIO21 for push-to-talk. Use GPIO9 for the separate push button if both extensions are enabled. GPIO8 drives the SuperMini's own blue LED and stays unused.
 
 ## Main control board headers
 
@@ -92,6 +92,8 @@ Same bus as J2 / PCA9685. **Pin order is not the same as J2** (GND and 3.3 V are
 | 12 | **GP6** |
 
 I2S **DIN** is not on J4 (ESP32 → amp only). **SERVO_5V** is the eFuse-protected rail — [power.md](power.md).
+
+Optional [ptt-mic-board](../../hardware/boards/ptt-mic-board/README.md) hangs off J4: `+3.3V`/GND, I2S BCLK/LRC, GP6 (mic data), GP7 (PTT). Full J3↔J4 and mic J1/J2 tables live in that board README.
 
 ## PCA9685 channels (not ESP32 GPIO)
 

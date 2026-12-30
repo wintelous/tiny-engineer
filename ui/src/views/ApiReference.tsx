@@ -1,4 +1,4 @@
-// Keep the routes and parameter values identical to docs/api.md.
+// Keep the routes and parameter values in sync with docs/api/openapi.yaml.
 const ROUTES = [
   ["GET", "/", "Web control panel"],
   ["GET", "/animations", "Animations page"],
@@ -12,14 +12,22 @@ const ROUTES = [
   ["GET", "/health", "Health JSON, no side effects"],
   ["GET", "/settings", "Persistent settings"],
   ["POST", "/settings", "Update settings (see parameters below)"],
-  ["POST", "/settings/reset", "Factory reset all settings to defaults"],
+  ["POST", "/settings/reset", "Reset settings and keep calibration and face pose"],
   ["PUT", "/settings/wifi", "Replace the saved WiFi networks (JSON body)"],
   ["GET", "/settings/actions", "List on-device Actions"],
   ["PUT", "/settings/actions", "Replace on-device Actions (JSON body)"],
   ["POST", "/actions/test", "Simulate an event type for Actions"],
+  ["GET", "/extensions/lcd1602/text", "Read both LCD lines"],
+  ["POST", "/extensions/lcd1602/text", "Update the LCD text"],
+  ["DELETE", "/extensions/lcd1602/text", "Clear the LCD text"],
+  ["GET", "/extensions/lcd1602/brightness", "Read backlight brightness"],
+  ["POST", "/extensions/lcd1602/brightness", "Set backlight brightness"],
+  ["GET", "/extensions/lcd1602/color", "Read the RGB backlight color"],
+  ["POST", "/extensions/lcd1602/color", "Set the RGB backlight color"],
   ["GET", "/anim", "Current animation name"],
   ["POST", "/anim", "Set animation (see parameters below)"],
   ["POST", "/play", "Stream a WAV while an animation runs (see parameters below)"],
+  ["POST", "/play/{name}", "Stream a WAV with a named animation"],
   ["POST", "/test/audio", "Play tone test"],
   ["POST", "/test/audio/bell", "Play bell WAV from LittleFS"],
   ["POST", "/test/screen", "OLED demo"],
@@ -106,7 +114,7 @@ export function ApiReference() {
               <code>volume</code>
             </td>
             <td>integer</td>
-            <td>0&ndash;100 percent (speaker gain)</td>
+            <td>0&ndash;100 percent (default 70, SuperMini 100)</td>
           </tr>
           <tr>
             <td>
@@ -141,6 +149,83 @@ export function ApiReference() {
           </tr>
           <tr>
             <td>
+              <code>mic</code>
+            </td>
+            <td>boolean</td>
+            <td>Enable the push-to-talk microphone (default false)</td>
+          </tr>
+          <tr>
+            <td>
+              <code>mic_data_pin</code>
+            </td>
+            <td>integer</td>
+            <td>GPIO 6, 7, 20, or 21 (default 6). SuperMini uses 20 or 21 (default 20).</td>
+          </tr>
+          <tr>
+            <td>
+              <code>mic_ptt_pin</code>
+            </td>
+            <td>integer</td>
+            <td>
+              GPIO 6, 7, 20, or 21 (default 7). SuperMini uses 20 or 21 (default 21). Use a
+              different pin from the data pin.
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <code>lcd1602</code>
+            </td>
+            <td>boolean</td>
+            <td>Enable the LCD 1602 extension (default false)</td>
+          </tr>
+          <tr>
+            <td>
+              <code>lcd1602_backlight_sleep</code>
+            </td>
+            <td>boolean</td>
+            <td>Dim the backlight during sleep (default true)</td>
+          </tr>
+          <tr>
+            <td>
+              <code>lcd1602_welcome_hello</code>
+            </td>
+            <td>boolean</td>
+            <td>Show HELLO / HUMAN during welcome (default false)</td>
+          </tr>
+          <tr>
+            <td>
+              <code>lcd1602_boot</code>
+            </td>
+            <td>string</td>
+            <td>
+              <code>none</code>, <code>last</code>, or <code>config</code>
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <code>lcd1602_line1</code>
+            </td>
+            <td>string</td>
+            <td>First boot line, up to 64 bytes without control characters</td>
+          </tr>
+          <tr>
+            <td>
+              <code>lcd1602_line2</code>
+            </td>
+            <td>string</td>
+            <td>Second boot line, up to 64 bytes without control characters</td>
+          </tr>
+          <tr>
+            <td>
+              <code>face_pose</code>
+            </td>
+            <td>number array</td>
+            <td>
+              Head, neck, and body from −1 to 1. Send <code>[]</code> to clear.
+            </td>
+          </tr>
+          <tr>
+            <td>
               <code>continuous_timeout</code>
             </td>
             <td>integer</td>
@@ -161,8 +246,8 @@ export function ApiReference() {
             </td>
             <td>string</td>
             <td>
-              <code>classic</code>, <code>kaomoji</code>, <code>cover</code>, or <code>dots</code>{" "}
-              (OLED eyes look; immediate)
+              <code>classic</code>, <code>kaomoji</code>, <code>cover</code>, <code>dots</code>,{" "}
+              <code>kawaii</code>, or <code>evil</code> (OLED eyes look; immediate)
             </td>
           </tr>
           <tr>
@@ -240,8 +325,8 @@ export function ApiReference() {
         (credentials not saved), control APIs return <strong>503</strong>{" "}
         <code>not provisioned</code>; <code>POST /setup/servo</code>, <code>POST /setup/led</code>,{" "}
         <code>POST /setup/audio</code>, and <code>POST /setup/oled</code> stay available. Servo
-        ranges, RGB mapping, and screen rotation survive factory reset and can be retuned in the
-        setup wizard.
+        ranges, face pose, RGB mapping, and screen rotation survive factory reset and can be retuned
+        in the setup wizard.
       </p>
       <p>
         <code>GET</code>/<code>PUT /settings/actions</code> — JSON object with array{" "}
@@ -294,6 +379,18 @@ export function ApiReference() {
             <td>
               Speaking gesture; soft torso shifts (audio-reactive during <code>/play</code>)
             </td>
+          </tr>
+          <tr>
+            <td>
+              <code>listening</code>
+            </td>
+            <td>Face the user and nod occasionally</td>
+          </tr>
+          <tr>
+            <td>
+              <code>waiting</code>
+            </td>
+            <td>Look around and tap the desk</td>
           </tr>
           <tr>
             <td>
@@ -380,6 +477,12 @@ export function ApiReference() {
               <code>thinking</code>
             </td>
             <td>Thinking gesture</td>
+          </tr>
+          <tr>
+            <td>
+              <code>waiting</code>
+            </td>
+            <td>Look around and tap the desk</td>
           </tr>
           <tr>
             <td>

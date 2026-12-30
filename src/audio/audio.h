@@ -5,6 +5,7 @@
 extern I2SClass I2S;
 
 bool initAudioStorage();
+bool speakerI2sBegin();
 // Volume-scaled, duplicated to both I2S slots and repeated I2S_FRAME_REPEAT times.
 // Blocks until the DMA buffer accepts it.
 void writeMonoToSpeaker(const int16_t* samples, size_t count);

@@ -13,6 +13,11 @@ on:
       - "3d_models/parts/*/stl/**"
       - "3d_models/parts/*/3mf/**"
       - "3d_models/parts/*/step/**"
+      - "3d_models/emblem/**"
+      - "mods/bell_button/3d_models/parts/**"
+      - "mods/lcd_cabinet/3d_models/parts/**"
+      - "mods/ptt_microphone/3d_models/parts/**"
+      - "mods/magnetic_hats/3d_models/parts/**"
       - "3d_models/fusion/TinyEngineerTools/servos.json"
       - "scripts/web/**"
       - ".github/workflows/pages.yml"
@@ -30,29 +35,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-24.04
     env:
       # Match pcb CI; bump with project KiCad major/patch.
       KICAD_APPIMAGE_VERSION: "10.0.7"
       KICAD_ROOT: /home/runner/kicad-appimage
       FAB_TOOLKIT_VERSION: "5.3.1"
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - name: Build flash release catalog
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/build_flash_catalog.py
       - name: Restore assembly GLB cache
         id: glb-cache
         uses: actions/cache@v4
         with:
-          path: web/assembly/models
-          key: assembly-sg90-glb-${{ hashFiles('3d_models/cad/**', '3d_models/parts/*/stl/**', '3d_models/parts/*/step/**', '3d_models/fusion/TinyEngineerTools/servos.json', 'scripts/assembly/**', 'web/assembly/steps.json', 'web/js/assembly/steps.js') }}
+          path: web/build/assembly/models
+          key: assembly-sg90-glb-${{ hashFiles('3d_models/cad/**', '3d_models/parts/*/stl/**', '3d_models/parts/*/step/**', '3d_models/fusion/TinyEngineerTools/servos.json', 'scripts/assembly/**', 'web/build/assembly/steps.json', 'web/js/assembly/steps.js') }}
       - uses: actions/setup-python@v5
         if: steps.glb-cache.outputs.cache-hit != 'true'
         with:
@@ -63,7 +67,7 @@ jobs:
         if: steps.glb-cache.outputs.cache-hit != 'true'
         run: |
           pip install -r scripts/assembly/requirements.txt
-          scripts/assembly/build.sh web/assembly/models
+          scripts/assembly/build.sh web/build/assembly/models
       - name: Cache KiCad AppImage extract
         uses: actions/cache@v4
         with:
@@ -167,68 +171,44 @@ jobs:
           export FAB_CACHE_DIR="${GITHUB_WORKSPACE}/artifacts/fab-tools"
           export FAB_REQUIRE_TOOLKIT=1
           ./scripts/fab/export_main_control_board.sh
-          test -s web/shop/fab/main-control-board/gerbers.zip
-          test -s web/shop/fab/main-control-board/bom.csv
-          test -s web/shop/fab/main-control-board/positions.csv
-          grep -q 'method: fabrication-toolkit' web/shop/fab/main-control-board/SOURCE.txt
+          test -s web/build/shop/fab/main-control-board/gerbers.zip
+          test -s web/build/shop/fab/main-control-board/bom.csv
+          test -s web/build/shop/fab/main-control-board/positions.csv
+          grep -q 'method: fabrication-toolkit' web/build/shop/fab/main-control-board/SOURCE.txt
           echo "Fab package:"
-          ls -la web/shop/fab/main-control-board/
-          cat web/shop/fab/main-control-board/SOURCE.txt
+          ls -la web/build/shop/fab/main-control-board/
+          cat web/build/shop/fab/main-control-board/SOURCE.txt
           # Spot-check CPL matches Toolkit conventions (pad-center connectors).
-          head -n 5 web/shop/fab/main-control-board/positions.csv
-          head -n 5 web/shop/fab/main-control-board/bom.csv
+          head -n 5 web/build/shop/fab/main-control-board/positions.csv
+          head -n 5 web/build/shop/fab/main-control-board/bom.csv
       - name: Sync print mesh files
         run: |
           set -euo pipefail
-          chmod +x scripts/web/sync-print-files.sh
+          chmod +x scripts/web/sync-print-files.sh scripts/web/sync-mod-print-files.sh scripts/web/sync-emblem-blank.sh
           ./scripts/web/sync-print-files.sh
-          test -s web/print/files/sg90/Head.3mf
-          test -s web/print/files/sg90/Head.stl
-          test -s web/print/files/fs0307/Head.stl
-          test -s web/print/files/es9051/Head.stl
-      - name: Inject Clarity
-        env:
-          CLARITY_PROJECT_ID: ${{ vars.CLARITY_PROJECT_ID }}
-        run: |
-          set -euo pipefail
-          test -n "${CLARITY_PROJECT_ID}"
-          python3 <<'PY'
-          import os
-          from pathlib import Path
-
-          pid = os.environ["CLARITY_PROJECT_ID"].strip()
-          if not pid or any(c in pid for c in "\"'<>"):
-              raise SystemExit("invalid CLARITY_PROJECT_ID")
-
-          snippet = f"""<script type="text/javascript">
-          (function(c,l,a,r,i,t,y){{
-              c[a]=c[a]||function(){{(c[a].q=c[a].q||[]).push(arguments)}};
-              t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
-              y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
-          }})(window, document, "clarity", "script", "{pid}");
-          </script>
-          """
-
-          skip = {"web/pcba_test/index.html"}
-          injected = 0
-          for path in sorted(Path("web").rglob("*.html")):
-              rel = path.as_posix()
-              if rel in skip:
-                  continue
-              text = path.read_text(encoding="utf-8")
-              if "clarity.ms/tag/" in text or "</head>" not in text:
-                  continue
-              path.write_text(
-                  text.replace("</head>", snippet + "</head>", 1),
-                  encoding="utf-8",
-              )
-              print(f"clarity: {rel}")
-              injected += 1
-
-          if injected == 0:
-              raise SystemExit("Inject Clarity: no HTML files updated")
-          print(f"clarity: injected into {injected} files")
-          PY
+          ./scripts/web/sync-mod-print-files.sh
+          ./scripts/web/sync-emblem-blank.sh
+          test -s web/customise/emblem/EmblemBlank.stl
+          test -s web/build/print/files/sg90/Head.3mf
+          test -s web/build/print/files/sg90/Head.stl
+          test -s web/build/print/files/fs0307/Head.stl
+          test -s web/build/print/files/es9051/Head.stl
+          test -s web/customise/bell-button/files/Bell.3mf
+          test -s web/customise/bell-button/files/Bell.stl
+          test -s web/customise/lcd-cabinet/files/CabinetBody.3mf
+          test -s web/customise/lcd-cabinet/files/CabinetBody.stl
+          test -s web/customise/lcd-cabinet/files/Printer.3mf
+          test -s web/customise/lcd-cabinet/files/Printer.stl
+          test -s web/customise/lcd-cabinet/files/Drawer.3mf
+          test -s web/customise/lcd-cabinet/files/Drawer.stl
+          test -s web/customise/microphone/files/Base.3mf
+          test -s web/customise/microphone/files/Base.stl
+          test -s web/customise/magnetic-hats/files/TopHat_Base.3mf
+          test -s web/customise/magnetic-hats/files/TopHat_Base.stl
+          test -s web/customise/magnetic-hats/files/sg90/MagneticHat.3mf
+          test -s web/customise/magnetic-hats/files/sg90/MagneticHat.stl
+          test -s web/customise/magnetic-hats/files/fs0307/MagneticHat.stl
+          test -s web/customise/magnetic-hats/files/es9051/MagneticHat.stl
       - name: Inject Umami
         env:
           UMAMI_WEBSITE_ID: ${{ vars.UMAMI_WEBSITE_ID }}
@@ -247,20 +227,39 @@ jobs:
           ):
               raise SystemExit("invalid UMAMI_WEBSITE_ID")
 
-          snippet = (
-              f'<script defer src="https://cloud.umami.is/script.js" '
-              f'data-website-id="{wid}"></script>\n'
-          )
-
-          skip = {"web/pcba_test/index.html"}
           injected = 0
+          consent = re.compile(
+              r'(<script\s+src="(?:\.\./)*js/umami-consent\.js")([^>]*?)(></script>)'
+          )
           for path in sorted(Path("web").rglob("*.html")):
               rel = path.as_posix()
-              if rel in skip:
-                  continue
               text = path.read_text(encoding="utf-8")
-              if "cloud.umami.is/script.js" in text or "</head>" not in text:
+              if (
+                  "cloud.umami.is/script.js" in text
+                  or "</head>" not in text
+                  or 'http-equiv="refresh"' in text
+                  or "http-equiv='refresh'" in text
+              ):
                   continue
+              match = consent.search(text)
+              if match:
+                  if "data-website-id=" in match.group(2):
+                      continue
+                  stamped = (
+                      match.group(1)
+                      + f' data-website-id="{wid}"'
+                      + match.group(3)
+                  )
+                  text = text[: match.start()] + stamped + text[match.end() :]
+                  path.write_text(text, encoding="utf-8")
+                  print(f"umami: {rel}")
+                  injected += 1
+                  continue
+              depth = len(path.relative_to("web").parent.parts)
+              src = f"{'../' * depth}js/umami-consent.js"
+              snippet = (
+                  f'<script src="{src}" data-website-id="{wid}"></script>\n'
+              )
               path.write_text(
                   text.replace("</head>", snippet + "</head>", 1),
                   encoding="utf-8",
@@ -274,10 +273,25 @@ jobs:
           PY
       - name: Setup Pages
         uses: actions/configure-pages@v5
+      # Upload and deploy stay in separate jobs. The artifact list hides an
+      # upload until its job finishes, so a deploy in the same job sees zero
+      # artifacts. A re-run then uploads a second github-pages artifact and
+      # deploy refuses both. The attempt suffix keeps a re-run unambiguous.
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}

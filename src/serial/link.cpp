@@ -13,6 +13,7 @@
 
 #include "animation.h"
 #include "api/commands.h"
+#include "extensions/http_registry.h"
 #include "firmware_version.h"
 #include "network/wifi_connect.h"
 #include "serial/frame.h"
@@ -232,6 +233,15 @@ void handleReq(uint16_t id, uint8_t ver, const uint8_t* payload, size_t payloadL
     body["volume"] = settingsVolume();
     body["welcome"] = settingsWelcomeEnabled();
     body["serial_log"] = settingsSerialLogEnabled();
+    body["mic"] = settingsMic();
+    body["mic_data_pin"] = settingsMicDataPin();
+    body["mic_ptt_pin"] = settingsMicPttPin();
+    body["lcd1602"] = settingsLcd1602();
+    body["lcd1602_backlight_sleep"] = settingsLcd1602BacklightSleep();
+    body["lcd1602_welcome_hello"] = settingsLcd1602WelcomeHello();
+    body["lcd1602_boot"] = settingsLcd1602Boot();
+    body["lcd1602_line1"] = settingsLcd1602Line1();
+    body["lcd1602_line2"] = settingsLcd1602Line2();
     body["continuous_timeout"] = settingsContinuousTimeoutMin();
     body["loading"] = settingsLoading();
     body["eyes_style"] = settingsEyesStyle();
@@ -281,6 +291,30 @@ void handleReq(uint16_t id, uint8_t ver, const uint8_t* payload, size_t payloadL
       patch.welcome = req["welcome"].as<bool>();
       any = true;
     }
+    if (!req["mic"].isUnbound()) {
+      if (!req["mic"].is<bool>()) {
+        sendJsonRes(id, 400, "invalid mic", body);
+        return;
+      }
+      patch.mic = req["mic"].as<bool>();
+      any = true;
+    }
+    if (!req["mic_data_pin"].isUnbound()) {
+      if (!req["mic_data_pin"].is<uint8_t>()) {
+        sendJsonRes(id, 400, "invalid mic_data_pin", body);
+        return;
+      }
+      patch.micDataPin = req["mic_data_pin"].as<uint8_t>();
+      any = true;
+    }
+    if (!req["mic_ptt_pin"].isUnbound()) {
+      if (!req["mic_ptt_pin"].is<uint8_t>()) {
+        sendJsonRes(id, 400, "invalid mic_ptt_pin", body);
+        return;
+      }
+      patch.micPttPin = req["mic_ptt_pin"].as<uint8_t>();
+      any = true;
+    }
     if (!req["link_mode"].isUnbound()) {
       if (!req["link_mode"].is<const char*>()) {
         sendJsonRes(id, 400, "invalid link_mode", body);
@@ -305,6 +339,64 @@ void handleReq(uint16_t id, uint8_t ver, const uint8_t* payload, size_t payloadL
       patch.hostname = req["hostname"].as<const char*>();
       any = true;
     }
+    if (!req["lcd1602"].isUnbound()) {
+      if (!req["lcd1602"].is<bool>()) {
+        sendJsonRes(id, 400, "invalid lcd1602", body);
+        return;
+      }
+      patch.lcd1602 = req["lcd1602"].as<bool>();
+      any = true;
+    }
+    if (!req["lcd1602_backlight_sleep"].isUnbound()) {
+      if (!req["lcd1602_backlight_sleep"].is<bool>()) {
+        sendJsonRes(id, 400, "invalid lcd1602_backlight_sleep", body);
+        return;
+      }
+      patch.lcd1602BacklightSleep = req["lcd1602_backlight_sleep"].as<bool>();
+      any = true;
+    }
+    if (!req["lcd1602_welcome_hello"].isUnbound()) {
+      if (!req["lcd1602_welcome_hello"].is<bool>()) {
+        sendJsonRes(id, 400, "invalid lcd1602_welcome_hello", body);
+        return;
+      }
+      patch.lcd1602WelcomeHello = req["lcd1602_welcome_hello"].as<bool>();
+      any = true;
+    }
+    if (!req["lcd1602_boot"].isUnbound()) {
+      if (!req["lcd1602_boot"].is<const char*>()) {
+        sendJsonRes(id, 400, "invalid lcd1602_boot", body);
+        return;
+      }
+      patch.lcd1602Boot = req["lcd1602_boot"].as<const char*>();
+      any = true;
+    }
+    if (!req["lcd1602_line1"].isUnbound()) {
+      if (!req["lcd1602_line1"].is<JsonString>()) {
+        sendJsonRes(id, 400, "invalid lcd1602_line1", body);
+        return;
+      }
+      const JsonString line1 = req["lcd1602_line1"].as<JsonString>();
+      if (line1.isNull() || !settingsValidateLcd1602Line(line1.c_str(), line1.size())) {
+        sendJsonRes(id, 400, "invalid lcd1602_line1", body);
+        return;
+      }
+      patch.lcd1602Line1 = line1.c_str();
+      any = true;
+    }
+    if (!req["lcd1602_line2"].isUnbound()) {
+      if (!req["lcd1602_line2"].is<JsonString>()) {
+        sendJsonRes(id, 400, "invalid lcd1602_line2", body);
+        return;
+      }
+      const JsonString line2 = req["lcd1602_line2"].as<JsonString>();
+      if (line2.isNull() || !settingsValidateLcd1602Line(line2.c_str(), line2.size())) {
+        sendJsonRes(id, 400, "invalid lcd1602_line2", body);
+        return;
+      }
+      patch.lcd1602Line2 = line2.c_str();
+      any = true;
+    }
 
     if (!any) {
       sendJsonRes(id, 400, "send at least one setting", body);
@@ -313,6 +405,41 @@ void handleReq(uint16_t id, uint8_t ver, const uint8_t* payload, size_t payloadL
 
     const ApiResult result = apiSaveSettings(patch);
     sendJsonRes(id, result.code, result.error, body);
+    return;
+  }
+
+  if (strcmp(op, "ext") == 0) {
+    const char* extId = req["id"] | static_cast<const char*>(nullptr);
+    const char* suffix = req["suffix"] | static_cast<const char*>(nullptr);
+    const char* method = req["method"] | static_cast<const char*>(nullptr);
+
+    JsonDocument payload;
+    JsonObject payloadObj = payload.to<JsonObject>();
+    if (req.is<JsonObjectConst>()) {
+      for (JsonPairConst field : req.as<JsonObjectConst>()) {
+        const char* key = field.key().c_str();
+        if (strcmp(key, "op") == 0 ||
+            strcmp(key, "id") == 0 ||
+            strcmp(key, "suffix") == 0 ||
+            strcmp(key, "method") == 0) {
+          continue;
+        }
+        payloadObj[key] = field.value();
+      }
+    }
+
+    char err[96];
+    err[0] = '\0';
+    JsonDocument out;
+    const int code = extensionInvoke(extId, suffix, method, payloadObj, out, err, sizeof(err));
+    if (code != 200) {
+      sendJsonRes(id, code, err[0] != '\0' ? err : "ext failed", body);
+      return;
+    }
+    for (JsonPair field : out.as<JsonObject>()) {
+      body[field.key()] = field.value();
+    }
+    sendJsonRes(id, 200, nullptr, body);
     return;
   }
 
@@ -333,7 +460,9 @@ void handleReq(uint16_t id, uint8_t ver, const uint8_t* payload, size_t payloadL
     uint16_t credits = 0;
     const char* error = nullptr;
     if (!serialPlayBegin(name, streamId, credits, error)) {
-      const int code = (error != nullptr && strcmp(error, "busy") == 0) ? 503 : 400;
+      const bool unavailable = error != nullptr &&
+        (strcmp(error, "busy") == 0 || strcmp(error, "speaker failed") == 0);
+      const int code = unavailable ? 503 : 400;
       sendJsonRes(id, code, error != nullptr ? error : "play failed", body);
       return;
     }
@@ -558,4 +687,44 @@ void serialLinkEmitEvent(const char* json, size_t jsonLen) {
   }
 
   Serial.write(g_encodeBuf, encoded);
+}
+
+bool serialLinkTryEmitMicPcm(const uint8_t* frame, size_t frameLen) {
+  if (!g_ready || frame == nullptr || frameLen < 2 ||
+      frameLen + kSerialStreamHdrSize > kSerialMaxPayload) {
+    return false;
+  }
+
+  uint8_t payload[kSerialStreamHdrSize + 2 + 441 * 2];
+  if (frameLen > sizeof(payload) - kSerialStreamHdrSize) {
+    return false;
+  }
+  payload[0] = 0;
+  payload[1] = kSerialStreamKindMic;
+  payload[2] = frame[0];
+  payload[3] = frame[1];
+  std::memcpy(payload + kSerialStreamHdrSize, frame, frameLen);
+
+  SerialHeader header;
+  header.type = SerialMsgType::Stream;
+  header.ver = kSerialProtoVersion;
+  header.id = 0;
+
+  static uint8_t message[kSerialHeaderSize + kSerialMaxPayload];
+  const size_t n = serialPackMessage(
+    header,
+    payload,
+    kSerialStreamHdrSize + frameLen,
+    message,
+    sizeof(message)
+  );
+  if (n == 0) {
+    return false;
+  }
+  const size_t encoded = serialFrameEncode(message, n, g_encodeBuf, sizeof(g_encodeBuf));
+  if (encoded == 0 || static_cast<size_t>(Serial.availableForWrite()) < encoded) {
+    return false;
+  }
+  Serial.write(g_encodeBuf, encoded);
+  return true;
 }

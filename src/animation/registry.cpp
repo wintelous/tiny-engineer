@@ -8,6 +8,7 @@
 #include "animation/attention.h"
 #include "animation/dead.h"
 #include "animation/error.h"
+#include "animation/listening.h"
 #include "animation/reading.h"
 #include "animation/ring.h"
 #include "animation/sleep_anim.h"
@@ -15,6 +16,7 @@
 #include "animation/thinking.h"
 #include "animation/typing.h"
 #include "animation/util.h"
+#include "animation/waiting.h"
 #include "animation/wakeup.h"
 #include "animation/welcome.h"
 #include "display/eyes/modes/abort.h"
@@ -22,11 +24,13 @@
 #include "display/eyes/modes/dead.h"
 #include "display/eyes/modes/error.h"
 #include "display/eyes/modes/idle.h"
+#include "display/eyes/modes/listening.h"
 #include "display/eyes/modes/reading.h"
 #include "display/eyes/modes/ring.h"
 #include "display/eyes/modes/talking.h"
 #include "display/eyes/modes/thinking.h"
 #include "display/eyes/modes/typing.h"
+#include "display/eyes/modes/waiting.h"
 #include "display/eyes/modes/wakeup.h"
 #include "display/eyes/modes/welcome.h"
 #include "hardware/servo_wrapper.h"
@@ -91,8 +95,8 @@ void startRingAt(uint32_t /*nowMs*/) {
   startRing();
 }
 
-void startWelcomeAt(uint32_t /*nowMs*/) {
-  startWelcome();
+void startWelcomeAt(uint32_t nowMs) {
+  startWelcome(nowMs);
 }
 
 void startAttentionAt(uint32_t /*nowMs*/) {
@@ -274,6 +278,28 @@ constexpr ModeEntry kModes[] = {
     updateTalking,
     startTalkingEyes,
     updateTalkingEyes,
+  },
+  {
+    AnimationId::Listening,
+    EyeMode::Listening,
+    "listening",
+    true,
+    -1,
+    startListening,
+    updateListening,
+    startListeningEyes,
+    updateListeningEyes,
+  },
+  {
+    AnimationId::Waiting,
+    EyeMode::Waiting,
+    "waiting",
+    true,
+    -1,
+    startWaiting,
+    updateWaiting,
+    startWaitingEyes,
+    updateWaitingEyes,
   },
 };
 

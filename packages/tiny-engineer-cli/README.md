@@ -16,19 +16,21 @@ npx -y tiny-engineer daemon status
 npx -y tiny-engineer rules list
 ```
 
-Supported IDEs: **Cursor**, **Claude Code**, **Antigravity**.
+Supported IDEs: **Claude Code**, **Cursor**, **Codex**, **Antigravity**.
 
-Cold `npx` can be slow: `setup` writes hook **`timeout` ≥ 30**. Prefer registry `npx -y tiny-engineer` over `npx github:…` (SSH often fails in IDE hooks).
+Cold `npx` can be slow: `setup` writes hook **`timeout` ≥ 30**. Prefer registry `npx -y tiny-engineer` over `npx github:…` (SSH often fails in IDE hooks). Codex setup pins the Node binary that ran setup, because the Codex desktop `PATH` often omits `node`.
 
 ## Commands (summary)
 
 | Area | Commands |
 | --- | --- |
 | Hooks / setup | `setup`, `uninstall`, `doctor`, `hook <ide>` |
-| Robot | `anim`, `play`, `settings`, `test`, `servo`, `park`, `health`, `reset` |
+| Robot | `anim`, `play`, `settings`, `ext`, `test`, `servo`, `park`, `health`, `reset` |
 | Serial / events | `monitor`, `watch`, `port`, `daemon …`, `rules …` |
 
 Full flag list: `tiny-engineer --help` and `tiny-engineer daemon --help`.
+
+`play clip.wav` also sends `clip.cues` (when it is next to the WAV) as timed voice cues: moves, eye cues and pose changes. `--cues <file>` picks another file, `--no-cues` sends the WAV as it is (cues already inside the WAV still play). Format: [voice cues](https://github.com/jamro/tiny-engineer/blob/main/docs/api/rest.md#voice-cues). After an update, `tiny-engineer daemon restart` so serial play uses the new daemon.
 
 Serial commands auto-start a host **daemon** (local socket) unless disabled or the port is yielded. HTTP `anim` / hooks do not use the daemon. Event rules (`rules add|list|remove`) run a host program when the robot emits an event — see the integration guide.
 
@@ -44,7 +46,7 @@ A user/process `TINY_ENGINEER_TOKEN` is **not** sent as `Authorization: Bearer` 
 
 - [Integration guide](https://github.com/jamro/tiny-engineer/blob/main/docs/integration.md) (`setup` / hooks / daemon / rules)
 - [USB serial](https://github.com/jamro/tiny-engineer/blob/main/docs/serial.md) (daemon, monitor, flash yield)
-- [HTTP API](https://github.com/jamro/tiny-engineer/blob/main/docs/api.md) (custom agents / advanced)
+- [HTTP API](https://github.com/jamro/tiny-engineer/blob/main/docs/api/rest.md) (custom agents / advanced)
 - [CLI release process](https://github.com/jamro/tiny-engineer/blob/main/docs/cli-release.md) (maintainers: npm publish, separate from firmware `v*` tags)
 
 ## License

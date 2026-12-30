@@ -12,7 +12,7 @@ pio test -e native
 pio test -e native-supermini
 ```
 
-`native-supermini` runs the settings checks with this build's pin rules. To flash, use the same targets as the stock build with `-e supermini` (`-t upload`, `-t uploadfs`).
+`native-supermini` checks this build's settings, pin rules and speaker clock. To flash, use the same targets as the stock build with `-e supermini` (`-t upload`, `-t uploadfs`).
 
 Flash over the SuperMini's own USB-C with the servo supply and the external 5 V disconnected: the external 5 V feeds the SuperMini's 5V pin, so without a diode in that feed (see the mod's wiring) two supplies would fight. The SuperMini's USB data lines (GPIO18/19) are not on its headers, so its own port is the programming port; the USB-C power breakout only brings in 5 V.
 
@@ -39,13 +39,14 @@ The RGB LED is common-cathode: cathode to GND, each anode through its own resist
 | --- | --- | --- | --- |
 | Status LED | Onboard WS2812 on GPIO10 | Common-cathode LED on GPIO6/7/10, 8-bit PWM | The SuperMini has no WS2812. `rgb_order` names the color on GPIO6, 7 and 10; the setup wizard's LED step still finds it |
 | Push button pins | 6, 7, 9, 20, 21 | 9, 20, 21 | GPIO6/7 drive the LED |
+| Microphone data / push-to-talk | 6 / 7 | 20 / 21 | Optional and off by default. GPIO6/7 drive the LED. If both extensions are enabled, use GPIO9 for the separate push button |
 | I2S clock | 22.05 kHz | 44.1 kHz, each 22.05 kHz frame sent twice (`I2S_FRAME_REPEAT`) | 22.05 kHz is not among the MAX98357A's supported clocks (datasheet). WAVs, streaming and motion timing stay at 22.05 kHz |
 | OLED I2C | 400 kHz during frames | 100 kHz throughout (`OLED_I2C_CLOCK_HZ`); the library does not restart Wire | The OLED stayed blank at 400 kHz over jumper wires |
 | Wi-Fi TX power | 20 dBm | 8.5 dBm default | The SuperMini's antenna is unreliable at full power. Tune it live with `wifi_tx_power` (Config → Wi-Fi radio): raise it if pages stall on a weak link, lower it if the robot drops off Wi-Fi |
 | Flash | QIO 80 MHz | DIO 40 MHz | Conservative timing for the SuperMini's flash chip |
 | Defaults | volume 70, `rgb_order` GRB, OLED not rotated | volume 100, `rgb_order` RGB, OLED rotated 180° | This build's amp, LED wiring and OLED mounting. Saved settings still win |
 
-The web UI is built with `VITE_TE_BOARD=supermini` (PlatformIO option `custom_ui_board`), so the Extensions page offers only pins 9, 20 and 21 and the LED setup step names GPIO6, 7 and 10.
+The web UI is built with `VITE_TE_BOARD=supermini` (PlatformIO option `custom_ui_board`), so the Extensions page offers pins 9, 20 and 21 for the push button and 20 and 21 for the microphone and the LED setup step names GPIO6, 7 and 10.
 
 ## First boot
 
