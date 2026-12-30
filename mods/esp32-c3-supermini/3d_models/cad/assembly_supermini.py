@@ -8,8 +8,8 @@ Run headless from the repo root:
 Writes DeskSuperMiniAssembly.step next to this file: the new Desk with the
 SuperMini, the USB-C power breakout and the speaker seated, the modified
 desk-top stack (DeskPad, DeskTop, LampBase) with the lamp (clear-resin
-diffuser), the LED and the
-BOOT pusher, with colours. Board component positions come from a published
+diffuser), the LED and the BOOT pusher, and AiEmblemMic with the INMP441
+board, with colours. Board component positions come from a published
 SuperMini drawing and are approximate; only the outline, USB-C, buttons and
 pins matter for fit.
 """
@@ -29,6 +29,8 @@ exec(compile(open(_top["__file__"]).read(), _top["__file__"], "exec"), _top)
 _lib = _top["L"]
 _clear = {"__name__": "lamp_diffuser_clear_lib", "__file__": os.path.join(HERE, "lamp_diffuser_clear.py")}
 exec(compile(open(_clear["__file__"]).read(), _clear["__file__"], "exec"), _clear)
+_mic = {"__name__": "ai_emblem_mic_lib", "__file__": os.path.join(HERE, "ai_emblem_mic.py")}
+exec(compile(open(_mic["__file__"]).read(), _mic["__file__"], "exec"), _mic)
 
 X_USB, Y_C, Z_PT, Z_PB = _lib["X_USB"], _lib["Y_C"], _lib["Z_PT"], _lib["Z_PB"]
 PCB_L, PCB_W = _lib["PCB_L"], _lib["PCB_W"]
@@ -45,6 +47,7 @@ ORANGE = (0.85, 0.42, 0.28)
 TOP = (0.16, 0.16, 0.18)
 FROST = (0.92, 0.93, 0.95)
 RED = (0.85, 0.12, 0.10)
+PURPLE = (0.42, 0.22, 0.55)
 
 
 def comp(u0, u1, v0, v1, h):
@@ -144,6 +147,14 @@ def top_parts():
     return parts
 
 
+def emblem_parts():
+    """AiEmblemMic on the front wall with the INMP441 board in its pocket."""
+    return [
+        ("AiEmblemMic", _mic["to_desk"](_mic["build"]()), ORANGE),
+        ("INMP441", _mic["to_desk"](_mic["mic_board"]()), PURPLE),
+    ]
+
+
 def add_step_colours(path, colours):
     """Append AP214 surface colours to every solid, keyed by product name.
 
@@ -224,10 +235,17 @@ def main():
         o.Shape = shape
         top.addObject(o)
         colours[label] = colour
+    emblem = doc.addObject("App::Part", "Emblem_microphone")
+    for label, shape, colour in emblem_parts():
+        o = doc.addObject("Part::Feature", "Emblem")
+        o.Label = label
+        o.Shape = shape
+        emblem.addObject(o)
+        colours[label] = colour
     doc.recompute()
 
     step = os.path.join(HERE, "DeskSuperMiniAssembly.step")
-    Import.export([desk_obj, board, power, speaker, top], step)
+    Import.export([desk_obj, board, power, speaker, top, emblem], step)
     add_step_colours(step, colours)
     FreeCAD.closeDocument(doc.Name)
 

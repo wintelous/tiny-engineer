@@ -22,8 +22,9 @@ Status: SG90 only. The SuperMini corner and the power breakout mount have been t
 | `BootPusher` | stock `LampButton` (not needed) | Print upright, collar on the bed. |
 | `LampDiffuserClear` | stock `LampDiffuser` (optional) | Solid light pipe for clear resin (SLA/MSLA). Needs the mod `DeskTop`. |
 | `LampDiffuserClearSnug` | stock `LampDiffuser` (optional) | Same, with 0.1 mm clearance in every part it goes into. |
+| `AiEmblemMic` | stock `AiEmblem` (optional) | Hides an INMP441 microphone behind the emblem. Needs the wire slot in the mod `Desk`. |
 
-To see the fit before printing, open [`3d_models/cad/DeskSuperMiniAssembly.step`](3d_models/cad/DeskSuperMiniAssembly.step) in FreeCAD or Fusion: the new `Desk` with the SuperMini, the USB-C power breakout and the speaker seated, plus the desk-top stack, the lamp with `LampDiffuserClear`, a 5 mm LED and the BOOT pusher, coloured. Board components other than the outline, USB-C, buttons and pins are approximate.
+To see the fit before printing, open [`3d_models/cad/DeskSuperMiniAssembly.step`](3d_models/cad/DeskSuperMiniAssembly.step) in FreeCAD or Fusion: the new `Desk` with the SuperMini, the USB-C power breakout and the speaker seated, plus the desk-top stack, the lamp with `LampDiffuserClear`, a 5 mm LED, the BOOT pusher and `AiEmblemMic` with its microphone board, coloured. Board components other than the outline, USB-C, buttons and pins are approximate.
 
 ## What changed in `Desk`
 
@@ -38,6 +39,7 @@ To see the fit before printing, open [`3d_models/cad/DeskSuperMiniAssembly.step`
 - **BOOT pusher guide**: a 3.0 mm bore through the desk top with a 1.5 mm wall tube that ends about 2 mm above the button.
 - **USB-C power breakout** at the other end of the same wall, replacing the Adafruit 5993 mount: the vertical slot and four M2 holes are filled, and a horizontal opening (same width, height and counterbore as the SuperMini one, but 3.5 mm tall instead of 4 mm) runs through the thick wall. The breakout lies flat on two bosses and is held by two **M3×6** thread-forming screws driven in from inside the desk (2.5 mm pilots, 7 mm deep).
 - **Speaker holder** for a round 20 mm speaker (2.4 mm rim, 3.25 mm at the bump on its back), lying flat under the desk top between the LED tube and the desk centre hole (centre x = 3.5, y = −26), membrane towards the cavity. Three pads hold it 8.85 mm off the desk top, which leaves air behind it. They touch only the outer edge of the rim (radius 8.4–9.6 mm), clear of the 10.9 mm magnet bump and the ring of vent holes, and widen below the bump. Turn the speaker so its solder tab sits between two pads; three curved snaps at 120°, 6.5 mm wide, hook 0.4 mm over its front rim. The snaps grow from the desk top with a 1 mm root fillet and flex over about 10 mm (2.0 mm thick at the root, 1.2 mm at the hook; about 1.7 % strain when they open).
+- **Microphone wire slot**: 9.8 × 12 mm through the front wall behind the emblem, between the two inner posts. `AiEmblemMic` hides it; the stock `AiEmblem` is open around the letters, so the slot shows through.
 
 ## USB-C power breakout
 
@@ -95,6 +97,29 @@ Two versions, the same apart from the fit:
 Resin parts come out close to size, while the FDM-printed holes they go into often come out a little small. Print the snug one if the first one sits loose.
 
 To change the grooves (count, depth, twist), the spigot length or the fits, edit the parameters at the top of [`lamp_diffuser_clear.py`](3d_models/cad/lamp_diffuser_clear.py) and re-run it.
+
+## Microphone emblem
+
+`AiEmblemMic` is the stock `AiEmblem` with a closed pocket for a round 14 mm INMP441 module (1.3 mm PCB, 2.3 mm with components, no header). Only a 1.2 mm port shows, in the gap between the A and the I. The firmware has no microphone support yet.
+
+![Front and back of AiEmblemMic next to the stock emblem](assembly_visuals/ai_emblem_mic_views.png)
+
+- **Front:** a disc 0.4 mm below the ring closes the gaps around the letters. The whole part is 1 mm thicker at the back, so the board fits behind a 1 mm skin.
+- **Pocket:** 14.8 mm wide, for boards from 13.9 to 14.4 mm across (the edge varies with the break-off remnants). Two keys fit the board's edge notches and stop it turning; two snap ramps catch the edge of the PCB.
+
+![Section through the port with the smallest and the widest board](assembly_visuals/ai_emblem_mic_latches.png)
+
+Fitting it:
+
+1. Print the emblem with its back on the bed. The skin over the pocket prints as a 14 mm bridge.
+2. Solder thin wires to the component side of the module.
+3. Press the board in from the back, labelled side (the one with the sound hole) first, with the notches on the keys. File down any remnant that lines up with a ramp.
+4. Seal around the edge of the board with a little silicone. Keep it out of the sound hole.
+5. Lead the wires through the slot and screw the emblem on with the same two M2×4 screws.
+
+To use a desk printed before the slot was added, drill two 8 mm holes midway between the emblem screws, 1.25 mm and 5.25 mm below the screw line, and file them out to 9.8 × 12 mm. No wider: the inner posts start there.
+
+The notch width (2.4 mm) was read off a product photo. Measure your board and change `NOTCH_W` in [`ai_emblem_mic.py`](3d_models/cad/ai_emblem_mic.py) if it differs. The emblem geometry is a reserved mark; see [TRADEMARK.md](../../TRADEMARK.md).
 
 ## Wiring
 
@@ -210,6 +235,12 @@ Connect GND first, then the signals, then 3V3, then 5 V. Leave the servos unplug
 
 ```bash
 /Applications/FreeCAD.app/Contents/Resources/bin/freecadcmd mods/esp32-c3-supermini/3d_models/cad/lamp_diffuser_clear.py
+```
+
+[`ai_emblem_mic.py`](3d_models/cad/ai_emblem_mic.py) builds `AiEmblemMic` from the stock `AiEmblem`:
+
+```bash
+/Applications/FreeCAD.app/Contents/Resources/bin/freecadcmd mods/esp32-c3-supermini/3d_models/cad/ai_emblem_mic.py
 ```
 
 [`assembly_supermini.py`](3d_models/cad/assembly_supermini.py) rebuilds the assembly STEP the same way:

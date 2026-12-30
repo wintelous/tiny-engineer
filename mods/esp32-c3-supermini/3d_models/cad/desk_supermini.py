@@ -122,6 +122,14 @@ SPK_ROOT_FILLET = 1.0       # outside the post where it meets the desk top
 SPK_LIP, SPK_LIP_T = 0.6, 0.8
 PAD_FACE = -31.4            # inner face of the thick wall section at this end
 
+# --- INMP441 microphone behind AiEmblemMic (ai_emblem_mic.py) ----------------------
+# Wire slot through the front wall behind the emblem port, over all six pads.
+# It spans the gap between the two posts on the inner face (y -11.3..-5.3 and
+# 4.7..10.7) and leaves the board rim resting on the wall around it.
+FRONT_WALL = (32.9, 34.9)   # inner and outer face
+MIC_SLOT_C = (-0.3, 23.35)  # (y, z): between the posts, at the board centre height
+MIC_SLOT_W, MIC_SLOT_H, MIC_SLOT_R = 9.8, 12.0, 1.0
+
 
 def box(x0, x1, y0, y1, z0, z1):
     return Part.makeBox(x1 - x0, y1 - y0, z1 - z0, V(x0, y0, z0))
@@ -282,6 +290,10 @@ def build():
         cut.append(Part.makeCylinder(P_PILOT / 2, P_PILOT_DEPTH + 1, V(hx, hy, P_Z_PCB_LO - P_PILOT_DEPTH)))
 
     add += speaker_holder()
+
+    # Wires of the INMP441 in AiEmblemMic out through the front wall.
+    cut.append(rounded_slot_x(FRONT_WALL[0] - 0.5, FRONT_WALL[1] + 1, MIC_SLOT_C[0], MIC_SLOT_C[1],
+                              MIC_SLOT_W, MIC_SLOT_H, MIC_SLOT_R))
 
     for s in pre_cut:
         desk = desk.cut(s)
